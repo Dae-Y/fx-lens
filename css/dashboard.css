@@ -1,0 +1,154 @@
+.market {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(298px, 1fr);
+  gap: clamp(28px, 4.3vw, 60px);
+  margin-block: 42px 34px;
+}
+.trend, .pair { min-width: 0; }
+.quote, .movement, .toolbar, #ranges, #toggle, .extremes, .extremes div, .pair h3, .amount-input {
+  display: flex;
+  align-items: center;
+}
+
+.quote { align-items: baseline; gap: 12px; font-weight: 500; color: var(--muted); font-size: 1.32rem; }
+#spot {
+  font-weight: 590;
+  color: var(--ink);
+  font-size: clamp(3.2rem, 5.1vw, 4rem);
+  line-height: 1.04;
+  letter-spacing: -.055em;
+}
+.movement { flex-wrap: wrap; gap: 3px 12px; margin-top: 10px; }
+.movement strong { font-weight: 620; }
+#since { color: var(--muted); font-size: .92rem; }
+[data-direction="up"] { color: var(--accent); }
+[data-direction="down"], #invalid { color: var(--negative); }
+
+.toolbar { justify-content: space-between; gap: 10px; margin: 24px 0 10px; }
+#ranges { gap: 3px; }
+#ranges button, #toggle {
+  min-height: 36px;
+  font-weight: 550;
+  font-size: .9rem;
+  color: var(--muted);
+}
+#ranges button { padding: 5px clamp(8px, 1.03vw, 14px); }
+#ranges button:disabled { color: #99a5a1; }
+#ranges button[aria-pressed="false"]:enabled:hover, #toggle:hover { color: var(--accent); background: var(--tint); }
+#ranges button[aria-pressed="true"] { color: #fff; background: var(--accent); }
+#toggle { gap: 7px; font-size: .85rem; padding-inline: 7px; }
+#toggle svg { flex-shrink: 0; }
+.plot { width: 100%; height: 244px; }
+#chart { width: 100%; height: 100%; }
+#table-wrap { overflow: auto; overscroll-behavior: contain; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; text-align: right; }
+th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { position: sticky; top: 0; background: var(--tint); font-weight: 550; }
+tr > :first-child { text-align: left; }
+tbody tr:hover { background: #f8faf9; }
+
+.extremes { margin-top: 16px; gap: 24px; font-size: .9rem; }
+.extremes div { gap: 10px; }
+.extremes div + div { border-left: 1px solid var(--line); padding-left: 24px; }
+.extremes dt, .extremes time { color: var(--muted); font-size: .85rem; }
+.extremes strong { margin-right: 4px; font-weight: 600; }
+.pairs {
+  display: grid;
+  align-content: space-between;
+  border-left: 1px solid var(--line);
+  padding: 6px 0 2px clamp(28px, 3.8vw, 50px);
+}
+#period { color: var(--muted); font-size: .91rem; margin-top: 6px; }
+.pair { padding-top: 24px; border-top: 1px solid var(--line); }
+.pair h3 { flex-wrap: wrap; gap: 2px 11px; font-size: 1rem; font-weight: 620; }
+.pair h3 span { color: var(--muted); font-size: .85rem; font-weight: 400; }
+.pair-value { font-size: 2rem; line-height: 1.25; margin-block: 9px; font-weight: 560; letter-spacing: -.04em; }
+.pair-previous { color: var(--muted); font-size: .92rem; }
+.pair-previous span + span { margin-left: 4px; }
+.pair-previous strong { margin-left: 9px; font-weight: 550; white-space: nowrap; }
+
+.conversion { padding-block: 25px 23px; border-top: 1px solid var(--line); }
+.amounts { display: grid; grid-template-columns: 1.05fr repeat(3, 1fr); gap: 24px; }
+.amounts > div { min-width: 0; color: var(--muted); font-size: .9rem; }
+.amounts > div + div { text-align: right; }
+.amount-input, output {
+  height: 44px;
+  margin-top: 8px;
+  font-size: 1.32rem;
+  font-weight: 570;
+  letter-spacing: -.025em;
+}
+.amount-input {
+  padding: 0 13px;
+  max-width: 228px;
+  border: 1px solid #a4b5b0;
+  border-radius: 6px;
+  gap: 8px;
+}
+.amount-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.amount-input:has([aria-invalid="true"]) { border-color: var(--negative); }
+#amount { width: 100%; min-width: 0; border: none; outline: none; padding: 0; text-align: right; color: var(--ink); }
+output { display: block; line-height: 44px; color: var(--ink); overflow-wrap: anywhere; }
+#fees, #invalid { font-size: .83rem; margin-top: 10px; }
+#fees { color: var(--muted); }
+
+@media (min-width: 901px) and (max-height: 820px) {
+  .masthead-inner { min-height: 68px; }
+  .market { margin-block: 26px 28px; }
+  .plot { height: 210px; }
+  .toolbar { margin-top: 16px; }
+  .conversion { padding-block: 18px 16px; }
+  .news { padding-block: 17px; }
+}
+@media (max-width: 1060px) {
+  .market { gap: 28px; }
+  .pairs { padding-left: 28px; }
+  #toggle span { display: none; }
+  #toggle { min-width: 36px; justify-content: center; }
+  .extremes { gap: 14px; }
+  .extremes div + div { padding-left: 14px; }
+  .amount-input, output { font-size: 1.15rem; }
+}
+@media (max-width: 900px) {
+  .market { grid-template-columns: minmax(0, 1fr); margin-block: 32px; }
+  .pairs { grid-template-columns: 1fr 1fr; gap: 18px 24px; border: none; border-top: 1px solid var(--line); padding: 24px 0 0; }
+  .pairs header { grid-column: 1 / -1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 16px; }
+  #period { margin-top: 0; }
+  .pair { padding: 0; border: none; }
+  .pair + .pair { padding-left: 24px; border-left: 1px solid var(--line); }
+  .pair-value { font-size: 1.7rem; }
+  #ranges button { padding-inline: 12px; }
+  .amounts { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
+  .amounts > div:nth-child(3) { text-align: left; }
+  .amount-input { max-width: none; }
+}
+@media (max-width: 560px) {
+  .market { margin-block: 26px; gap: 24px; }
+  .quote { gap: 8px; font-size: 1.05rem; }
+  #spot { font-size: clamp(2.5rem, 12vw, 3rem); }
+  .movement { gap: 2px 8px; font-size: .94rem; }
+  #since { font-size: .84rem; }
+  .toolbar { margin: 16px 0 6px; gap: 3px; }
+  #ranges { flex: 1; justify-content: space-between; gap: 1px; }
+  #ranges button { flex: 1; padding-inline: 0; font-size: .82rem; min-height: 40px; }
+  #ranges button:last-child { flex: 1.25; }
+  .plot { height: 205px; }
+  table, .extremes { font-size: .85rem; }
+  th, td { padding-inline: 4px; }
+  .extremes { justify-content: space-between; margin-top: 10px; }
+  .extremes div { display: block; }
+  .extremes div:last-child { text-align: right; }
+  .extremes div + div { border: none; padding: 0; }
+  .extremes time { display: block; font-size: .78rem; }
+  .extremes strong { margin-right: 0; }
+  .pairs { gap: 16px; }
+  .pair h3 { display: block; font-size: .95rem; }
+  .pair h3 span { display: block; margin-top: 2px; }
+  .pair + .pair { padding-left: 16px; }
+  .pair-value { margin-block: 6px; font-size: 1.5rem; }
+  .pair-previous { font-size: .83rem; }
+  .pair-previous strong { display: block; margin-left: 0; }
+  .amounts > div { font-size: .83rem; }
+  .amount-input { padding-inline: 8px; gap: 3px; font-size: 1.06rem; }
+  output { height: auto; line-height: 1.35; padding-block: 8px; }
+}

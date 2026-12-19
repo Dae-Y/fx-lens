@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en-AU" data-snapshot="unavailable">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>AUD/KRW · FX Lens</title>
+    <link rel="icon" type="image/svg+xml" href="./mark.svg">
+    <link rel="preload" href="./vendor/ibm-plex-sans-5.3.1/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./css/base.css">
+    <link rel="stylesheet" href="./css/dashboard.css">
+    <script defer src="./vendor/echarts-6.1.0/echarts.common.min.js"></script>
+    <script type="module" src="./js/main.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <div class="identity">
+          <span class="brand">
+            <img src="./mark.svg" width="34" height="32" alt="">
+            FX Lens
+          </span>
+          <h1>AUD<span>/</span>KRW</h1>
+        </div>
+        <div class="edition">
+          <strong id="demo" data-copy="demo" hidden></strong>
+          <time id="as-of" hidden></time>
+        </div>
+        <div id="languages" role="group" data-label="language">
+          <button type="button" lang="ko" data-language="ko">한국어</button>
+          <button type="button" lang="en-AU" data-language="en">EN</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <noscript>JavaScript를 켜 주세요. Please enable JavaScript.</noscript>
+      <div id="state" role="status">
+        <p id="message"></p>
+        <button type="button" id="retry" data-copy="retry" hidden></button>
+      </div>
+      <p id="stale" role="status" data-copy="stale" hidden></p>
+
+      <div id="dashboard" hidden>
+        <div class="market">
+          <section class="trend" aria-labelledby="heading">
+            <h2 class="visually-hidden" id="heading" data-copy="heading"></h2>
+            <div class="quote">
+              <span>A$1 =</span>
+              <strong id="spot"></strong>
+              <span data-copy="unit"></span>
+            </div>
+            <div class="movement" aria-live="polite" aria-atomic="true">
+              <strong id="change"></strong>
+              <span id="since"></span>
+            </div>
+
+            <div class="toolbar">
+              <div id="ranges" role="group" data-label="range"></div>
+              <button id="toggle" type="button" aria-controls="plot table-wrap">
+                <svg id="table-icon" aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="1.75" y="2.75" width="14.5" height="12.5" rx="1.5"/>
+                  <path d="M2 7h14M2 11h14M8 7v8"/>
+                </svg>
+                <svg id="chart-icon" aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M2 2v13h14M4 11l4-5 3 3 5-6"/>
+                </svg>
+                <span></span>
+              </button>
+            </div>
+
+            <div id="plot" class="plot" role="slider" aria-valuemin="1" tabindex="0"
+                 data-label="chartLabel" aria-describedby="hint">
+              <div id="chart" aria-hidden="true"></div>
+            </div>
+            <p id="hint" class="visually-hidden" data-copy="chartHint"></p>
+            <div id="table-wrap" class="plot" tabindex="0" role="region" data-label="chartLabel" hidden>
+              <table>
+                <caption class="visually-hidden" data-copy="chartLabel"></caption>
+                <thead>
+                  <tr><th scope="col" data-copy="day"></th><th scope="col">AUD/KRW</th><th scope="col">AUD/USD</th></tr>
+                </thead>
+                <tbody id="daily"></tbody>
+              </table>
+            </div>
+
+            <dl class="extremes">
+              <div><dt data-copy="low"></dt><dd><strong id="low"></strong> <time id="low-date"></time></dd></div>
+              <div><dt data-copy="high"></dt><dd><strong id="high"></strong> <time id="high-date"></time></dd></div>
+            </dl>
+          </section>
+
+          <section class="pairs" aria-labelledby="pairs-title">
+            <header>
+              <h2 id="pairs-title" data-copy="pairs"></h2>
+              <p id="period"></p>
+            </header>
+            <div class="pair">
+              <h3>AUD/USD <span data-copy="audUsd"></span></h3>
+              <p class="pair-value" id="aud-usd"></p>
+              <p class="pair-previous"><span data-copy="previous"></span> <span id="aud-previous"></span><strong></strong></p>
+            </div>
+            <div class="pair">
+              <h3>USD/KRW <span data-copy="usdKrw"></span></h3>
+              <p class="pair-value" id="usd-krw"></p>
+              <p class="pair-previous"><span data-copy="previous"></span> <span id="krw-previous"></span><strong></strong></p>
+            </div>
+          </section>
+        </div>
+
+        <section class="conversion" aria-labelledby="amount-label">
+          <div class="amounts">
+            <div>
+              <label id="amount-label" for="amount" data-copy="amount"></label>
+              <div class="amount-input">
+                <span aria-hidden="true">A$</span>
+                <input type="text" inputmode="decimal" id="amount" value="1,000" maxlength="20"
+                       autocomplete="off" aria-describedby="invalid fees">
+              </div>
+            </div>
+            <div>
+              <span id="latest-label" data-copy="converted"></span>
+              <output for="amount" id="converted" aria-labelledby="latest-label"></output>
+            </div>
+            <div>
+              <span id="previous-label" data-copy="comparison"></span>
+              <output for="amount" id="comparison" aria-labelledby="previous-label"></output>
+            </div>
+            <div>
+              <span id="difference-label" data-copy="difference"></span>
+              <output for="amount" id="difference" aria-labelledby="difference-label"></output>
+            </div>
+          </div>
+          <p id="invalid" role="alert" data-copy="invalid" hidden></p>
+          <p id="fees" data-copy="fees"></p>
+        </section>
+      </div>
+
+      <section class="news" aria-labelledby="weekly">
+        <h2 id="weekly" data-copy="weekly"></h2>
+        <span id="week" hidden></span>
+        <p data-copy="emptyNews"></p>
+      </section>
+
+      <details id="notes" hidden>
+        <summary data-copy="method"></summary>
+        <p id="provenance"></p>
+        <p data-copy="calculation"></p>
+        <p data-copy="cross"></p>
+        <p data-copy="privacy"></p>
+      </details>
+      <a id="source" hidden></a>
+    </main>
+  </body>
+</html>

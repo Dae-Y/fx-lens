@@ -1,5 +1,31 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 2단계 구현 및 CLI 검증 완료, 데스크톱 디자인 승인
+
+1단계를 로컬 커밋 `f89719822037a7d8e4eaa05beb75f7d76e05dad4` (`feat: implement validated daily exchange rate pipeline`)로 마쳤습니다. 소유자가 2단계 데스크톱 화면을 직접 확인하고 전체 디자인을 승인했습니다. 커밋 전 Python 75건, Node.js 11건, 일반·데모 빌드와 각 `--check`를 다시 통과했습니다. 기존 1단계 ZIP은 제외했습니다.
+
+### 구현
+
+- `index.html`, `mark.svg`, `css/`, `js/`에 한·영 화면과 날짜별 차트, 키보드 탐색, 일별 표, 통화쌍별 환율, 두 날짜의 원화 환산액을 구현했습니다. 언어와 선택 기간만 브라우저에 저장합니다. 주간 소식은 기간 선택과 무관하게 데모의 직전 완료 주간을 표시하며 기사 목록은 비어 있습니다.
+- `scripts/demo_rates.py`는 2020-12-18~2026-12-18 평일 1,566일을 고정 시드로 생성합니다. 기존 이틀치 테스트 표본과 1단계 RBA 달력 검증은 유지했습니다. 데모와 공개 스냅샷은 같은 JS 로더에서 출처와 형식을 구분합니다. 실측 자료는 마지막 발표 후 7일을 넘기면 안내합니다.
+- `scripts/build.py`는 명시한 웹 파일과 검증된 자료만 `dist/`에 넣습니다. 일반 빌드에는 현재 승인된 자료가 없어 환율 없음 상태를 표시합니다. `--demo`로 만든 화면에는 예시 표시가 유지되며 출처 링크가 없습니다.
+- [Apache ECharts 6.1.0](https://github.com/apache/echarts/releases/tag/6.1.0) Common과 IBM Plex Sans 라틴 가변 글꼴(Fontsource 5.3.1)의 npm 패키지 SHA-512를 배포 정보와 대조했습니다. `vendor/`에 제품 파일과 라이선스, ECharts NOTICE를 보관하고 빌드마다 SHA-256을 검사합니다.
+
+### 검증
+
+| 명령 또는 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pytest -q` | 75건 통과. 기존 64건과 `tests/test_build.py` 11건. 합성 자료 재현성, 모드 전환, 경로, 허용 목록, 심볼릭 링크, 변조, 가짜 키 패턴 차단 확인 |
+| `node --test`, `node --test --test-isolation=none` | `tests/dashboard.test.js` 11건 통과. 두 언어, 같은 로더를 통한 표본 처리, 말일·윤일·휴장일, 기간별 비교, 독립된 주간 날짜, 잘못된 입력과 오래된 자료를 확인. ECharts 좌표는 브라우저 없이 288px와 710px에서 검사 |
+| `node --check`로 자체 JS 모듈 검사 | 전부 통과 |
+| `.venv/bin/python -m scripts.build`, `.venv/bin/python -m scripts.build --check` | 일반 빌드 16개 파일 검증. 직전 데모의 데이터가 남지 않음 |
+| `.venv/bin/python -m scripts.build --demo`, `.venv/bin/python -m scripts.build --demo --check` | 데모 17개 파일 검증. 마지막 빌드는 미리보기용 데모 |
+| Python 표준 라이브러리의 임시 루프백 HTTP 검사 | `dist/`에서만 제공한 17개 파일의 HTTP 200 응답과 파일 내용, JS·JSON·CSS·SVG 형식 확인 후 종료. `/fx-lens/` 하위 상대 경로는 별도 단위 테스트에서 확인 |
+| `git diff --check`, `git diff --cached --check`, `git diff --cached --name-only`, `git ls-files -ci --exclude-standard` | 공백 오류, 스테이징 파일, 무시 규칙에 걸린 추적 파일 없음 |
+| `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history` | 인덱스와 커밋 이력 검사 통과. 미커밋 2단계 파일과 빌드 결과는 별도 검사 |
+
+이번 작업에서 실측 연결, 개인 설정 접근, OpenAI 호출, 브라우저 검사, 푸시와 배포는 하지 않았습니다. 실측 환율 재배포 권한은 미확인입니다. 다음 개발 단계는 3단계 통화별 기여도와 시나리오 계산입니다.
+
 ## 2026-12-19 (퍼스) · 1단계 병합 및 커밋 전 검증
 
 저장소 루트의 `fx-lens-phase1-fixes.zip`을 임시 디렉터리에서 풀어 8개 파일을 대조하고 병합했습니다. 새 지침의 합성 예시와 스냅샷 경계 검사를 반영했습니다. 원본 ZIP과 기존 캐시는 보존했습니다.

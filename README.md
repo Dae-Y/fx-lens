@@ -1,17 +1,46 @@
 # FX Lens
 
-A bilingual AUD/KRW dashboard with daily rates, USD-based analysis and weekly market briefs.
+A bilingual AUD/KRW dashboard with an offline demo and a separate daily rates pipeline.
 
-현재 1단계에서는 RBA 일별 환율을 수집·검증해 UTF-8 JSON 스냅샷을 만듭니다. 실행에 API 키나 개인 설정이 필요하지 않습니다. 화면과 배포는 이후 단계에서 다룹니다.
+호주 달러 1달러의 원화 가치와 기간별 변동을 한국어와 호주 영어로 확인합니다. 2단계 화면은 **합성 예시 데이터**로 검토할 수 있습니다. 대시보드와 오프라인 테스트에는 API 키나 개인 설정이 필요하지 않습니다.
 
-## 오프라인 실행
+## 데모 미리보기
 
-WSL/Linux에서 Python 3.11 이상을 사용합니다. 저장소 루트에서 실행하세요. 환율 CLI는 표준 라이브러리만 사용하며 테스트 의존성은 최초 한 번 설치합니다.
+WSL/Linux와 Python 3.11 이상에서 저장소 루트를 기준으로 실행하세요. 가상환경이 이미 있다면 첫 줄을 생략하세요.
 
 ```bash
 python3 -m venv .venv
+.venv/bin/python -m scripts.build --demo
+.venv/bin/python -m scripts.build --demo --check
+.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory dist
+```
+
+[로컬 데모 열기](http://127.0.0.1:8000/) · 종료는 `Ctrl+C`입니다. 서버는 `dist/`만 제공합니다. 프로젝트 루트를 웹 서버 경로로 지정하지 마세요.
+
+- `--demo`는 2020-12-18부터 2026-12-18까지 평일 1,566일의 합성 환율을 같은 값으로 재생성합니다. 실제 RBA 휴장일을 따르지 않습니다. 상단의 **예시 데이터** 또는 **Demo data** 표시가 유지됩니다.
+- 기본 기간은 1개월입니다. `1D`는 직전 관측일, `ALL`은 전체 기간입니다. 달력상 시작일에 값이 없으면 그 이전의 가장 가까운 값을 사용합니다. 자료가 부족한 기간은 선택할 수 없습니다.
+- 차트에 초점을 두고 방향키로 날짜를 옮기거나 `Home`·`End`로 양 끝을 확인합니다. 표 보기로도 일별 환율을 읽을 수 있습니다.
+- 금액을 입력하면 선택한 두 날짜의 원화 환산액과 차이를 표시합니다. 금액은 전송하거나 저장하지 않습니다. 브라우저에 언어와 기간만 기억합니다. 주간 소식은 별도 기간을 표시하며 아직 등록된 기사는 없습니다.
+
+## 일반 빌드와 검사
+
+```bash
+.venv/bin/python -m scripts.build
+.venv/bin/python -m scripts.build --check
+```
+
+현재 공개 승인된 자료가 없어 일반 빌드는 환율 없음 상태를 표시합니다. 과거 공개 파일, 비공개 수집 경로, 캐시, 데모 파일을 사용하지 않습니다. 빌드할 때 허용 목록으로 `dist/`를 새로 만들고 파일 내용과 의존성 체크섬을 검증합니다. `--check`는 기존 결과만 검사합니다. 데모로 돌아가려면 `--demo`로 다시 빌드하세요.
+
+차트와 글꼴은 [Apache ECharts 6.1.0](https://github.com/apache/echarts/releases/tag/6.1.0)의 Common 빌드와 [IBM Plex Sans](https://github.com/IBM/plex)의 라틴 가변 글꼴(Fontsource 5.3.1)을 사용합니다. [Apache 라이선스](vendor/echarts-6.1.0/LICENSE), [NOTICE](vendor/echarts-6.1.0/NOTICE), [글꼴 라이선스](vendor/ibm-plex-sans-5.3.1/LICENSE)를 함께 제공합니다. 별도의 npm 설치나 외부 CDN 연결은 필요 없습니다.
+
+## 오프라인 테스트와 이틀치 표본
+
+Python 테스트 의존성은 최초 한 번 설치합니다. JS 테스트는 Node.js 24에서 확인했습니다.
+
+```bash
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pytest -q
+node --test
 .venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18
 ```
 
