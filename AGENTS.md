@@ -14,7 +14,7 @@ Repository **Dae-Y/fx-lens**. Expected site [dae-y.github.io/fx-lens](https://da
 - Maintain `docs/PROGRESS.md` with phase, completed work, commands run, results, unresolved issues and the next task. Create it in Phase 1. Distinguish tested fixtures, live provider checks and production deployments.
 - Use lightweight CLI checks. The owner handles visual and browser QA. Do not run a browser, Playwright or screenshot tasks unless explicitly requested.
 - Keep changes scoped. Do not create the remote, push, enable production workflows, change billing, publish or make billable model calls without the owner's instruction. Developing workflow files and testing with fixtures is expected.
-- The optional starter archive includes `scripts/key_guard.py`, `scripts/fx_local.py`, `.gitignore`, `.env.example` and `FX-LENS-SETUP.ko.md`. If this file was copied alone, bootstrap the missing safety files before handling credentials. Never depend on a file from a chat session.
+- The project includes `scripts/key_guard.py`, `scripts/fx_local.py`, `.gitignore`, `.env.example` and `FX-LENS-SETUP.md`. If this file was copied alone, bootstrap the missing safety files before handling credentials. Never depend on a file from a chat session.
 - Never read, display, request, create or edit the owner’s real key or private configuration. Only the owner runs interactive setup and live connection tests. Use temporary dummy configuration outside the worktree in automated tests.
 
 ## Product and technology
@@ -43,17 +43,21 @@ Suggested paths are `index.html`, `css/`, `js/{analysis,i18n,renderers,utils}/`,
 
 ## Phase 1 · Daily rates and a reproducible pipeline
 
-**First task.** Establish the data contract and tests. Leave the UI, AI and live deployment for their own phases.
+Phase 1 established the private RBA collector and the shared snapshot contract. Keep the UI, AI and deployment in their own phases.
 
-- Create the safety baseline, `docs/PROGRESS.md`, a dependency file, a provider adapter, normalization, a fixture and CLI tests. Document how to use `.venv`. Do not require an API key.
-- Primary data are [RBA exchange rates](https://www.rba.gov.au/statistics/frequency/exchange-rates.html). Start with [Frankfurter v2](https://frankfurter.dev/) filtered to one [RBA provider](https://frankfurter.dev/providers/rba/). Request `base=AUD`, `quotes=USD,KRW`, `providers=RBA`, `from` and `to`. Confirm the actual payload and both quote directions in a small non-billable smoke check if network access is available. The unfiltered API can blend providers.
+Public rates come from [Bank Negara Malaysia via data.gov.my](https://data.gov.my/data-catalogue/exchangerates_daily_1200) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Follow the [approval record](docs/rates-publication.json) and [deployment guide](docs/FIRST_DEPLOYMENT.md). Use the actual Malaysian noon middle sessions. Divide MYR per AUD by MYR per USD and MYR per KRW from the same row. Check the reviewed dates and all existing values before appending. Keep raw CSVs out of Git and retain the source, licence and cross-rate explanation. Only the approved derived rates belong in `fx-data` at `data/public/rates.json`.
+
+The following collection rules apply to private RBA rates. RBA announcements have separate news reuse conditions in Phase 5.
+
+- Create the safety baseline, `docs/PROGRESS.md`, a dependency file, a provider adapter, normalisation, a fixture and CLI tests. Document how to use `.venv`. Do not require an API key.
+- The private data are [RBA exchange rates](https://www.rba.gov.au/statistics/frequency/exchange-rates.html). Start with [Frankfurter v2](https://frankfurter.dev/) filtered to one [RBA provider](https://frankfurter.dev/providers/rba/). Request `base=AUD`, `quotes=USD,KRW`, `providers=RBA`, `from` and `to`. Confirm the actual payload and both quote directions in a small non-billable smoke check if network access is available. The unfiltered API can blend providers.
 - For older history, verify the official [RBA historical tables](https://www.rba.gov.au/statistics/historical-data.html) and [F11.1 daily table](https://www.rba.gov.au/statistics/tables/). Confirm series definitions, reuse conditions and overlap before backfilling. The Frankfurter RBA feed starts in 2023. Suppress unavailable long ranges until data cover them.
 - Use one publication session per date. Keep the RBA calendar date intact. A complete row contains USD per AUD and KRW per AUD from the same source and date. Never combine independently fetched latest prices or mix providers silently.
 - Sort chronologically, deduplicate identical rows, reject conflicts, missing legs, invalid dates, future observations, non-finite or non-positive values, and unexplained truncation. No calendar-day interpolation. Validate a rolling overlap on incremental refreshes. Make revisions explicit.
 - Set timeouts and bounded retries for idempotent market-data GETs. Write a validated temporary file, then replace atomically. An outage retains the last verified snapshot and original as-of date. Preserve identical output on unchanged input, including timestamps. Never replace good data with an empty result or sample.
 - Add source, date and attribution following the [RBA reuse notice](https://www.rba.gov.au/copyright/). Use `Source: RBA [year]` with actual years and explain derived calculations. Check any third-party restrictions.
 
-Use the v1 snapshot contract below. A live fetch writes only to ignored `data/private/rates.json` with origin `frankfurter`, provider `RBA`, the official HTTPS source URL and the applicable RBA attribution. The RBA/WM redistribution question remains open. Keep real observations out of Git, public builds, examples and fixtures until permission is established. Keep credentials and private data out of every client build.
+Use the v1 snapshot contract below. A live RBA fetch writes only to ignored `data/private/rates.json` with origin `frankfurter`, provider `RBA`, the official HTTPS source URL and the applicable RBA attribution. The RBA/WM redistribution question remains open. Keep real RBA observations out of Git, public builds, examples and fixtures until permission is established. Keep credentials and private data out of every client build.
 
 The following synthetic input example shows the snapshot produced at `.cache/fixtures/demo-rates.json`. The raw test file imitates the RBA response structure. Preserve `coverage_start` and `as_of` and verify them against the first and last row. Retain full precision and derive the cross-rate at calculation time.
 
@@ -126,11 +130,11 @@ Before exporting any real observations, record the approved source and reuse bas
 
 | Operation | Perth (AWST) | UTC cron |
 | --- | --- | --- |
-| Daily RBA refresh | Monday–Friday 17:15 | `15 9 * * 1-5` |
+| Daily BNM refresh | Monday–Friday 17:15 | `15 9 * * 1-5` |
 | Weekly brief, added in Phases 5–6 | Monday 07:15 | `15 23 * * 0` |
 
-- Schedules can run late. Use the actual RBA session, including NSW bank holidays. The Monday edition covers the previous completed Monday–Sunday in Australia/Perth and compares the last two completed Friday observations or prior available dates. Do not include Monday's later price. Label weekend articles as subsequent context.
-- Serialize writers and re-check out the latest trusted main before persisting. Store only changed validated snapshots in `data/public/`. A dedicated write job may use scoped `contents: write` and the built-in GitHub token. It must have no OpenAI identity permission. Never force-push or relax branch protection. If writes are restricted, use an approved data branch or a PR and document the choice.
+- Schedules can run late. Use actual BNM sessions through the latest Malaysian noon. Apply NSW bank holidays only to the private RBA collector. The Monday edition covers the previous completed Monday–Sunday in Australia/Perth and compares the last two completed Fridays using the latest BNM observation on or before each date. Do not include Monday's later price. Label releases after the final noon observation, including weekend articles, as subsequent context.
+- Serialise writers and re-check out the latest trusted main before persisting. Store only changed validated snapshots in `data/public/`. A dedicated write job may use scoped `contents: write` and the built-in GitHub token. It must have no OpenAI identity permission. Never force-push or relax branch protection. If writes are restricted, use an approved data branch or a PR and document the choice.
 - A bot push using `GITHUB_TOKEN` may not trigger Pages. Build and deploy the exact validated state in this same run. Support human pushes to main. Preserve the existing brief on daily refresh and current rates on weekly refresh. Never deploy a failed or partially validated build.
 - Use GitHub Pages source **GitHub Actions**. Build with read access, upload only `dist/` via the official Pages artifact action, then deploy in a separate `github-pages` environment job with `pages: write` and `id-token: write`. The deploy job must not match the OpenAI identity mapping. Keep live model calls out of every page load, rebuild and PR.
 - Pin action revisions, use job timeouts and a manual rerun path. Document the 60-day inactivity rule for public repository schedules.
