@@ -4,7 +4,9 @@ A bilingual AUD/KRW dashboard with USD-based currency analysis, an offline demo 
 
 A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. 로컬에서 **BNM 실측 환율**과 **합성 예시 데이터**를 따로 검토할 수 있습니다. 두 모드 모두 API 키나 개인 설정이 필요 없습니다.
 
-**BNM 파생 환율의 공개 범위가 승인됐습니다.** 실측 자료 갱신과 Pages 배포는 모두 꺼져 있습니다. [공개 결정 기록](docs/rates-publication.json)과 [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)를 참고하세요.
+**[FX Lens 열기](https://dae-y.github.io/fx-lens/)** · [공개 환율 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json) · [데이터 브랜치](https://github.com/Dae-Y/fx-lens/tree/fx-data)
+
+BNM 정오 중간환율을 월~금 퍼스 시각 17:15에 확인하도록 설정했습니다. 데이터가 바뀌면 같은 실행에서 검증한 스냅샷으로 사이트를 갱신합니다. 2026년 12월 19일 첫 갱신과 무변경 재실행을 확인하고 [첫 Pages 배포](https://github.com/Dae-Y/fx-lens/actions/runs/50472280869)를 마쳤습니다. [공개 결정 기록](docs/rates-publication.json), [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)와 [실행 기록](docs/PROGRESS.md)을 참고하세요.
 
 ## BNM 실측 환율 로컬 미리보기
 
@@ -147,14 +149,14 @@ RBA 실측 환율은 로컬 검증에만 사용합니다. [계열 정의](https:
 
 예약은 [GitHub의 UTC 기준](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)으로 `15 9 * * 1-5` 한 개입니다. 공개 경로는 말레이시아 정오가 지난 날짜까지 BNM이 실제 제공한 관측일을 사용합니다. NSW 달력은 비공개 RBA에만 적용합니다. 퍼스 월요일 07:15에 해당하는 `15 23 * * 0`은 향후 주간 작업의 시각 변환만 테스트하며 예약하지 않았습니다.
 
-### 소유자의 활성화 순서
+### 최초 활성화 순서
 
 [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)에 초기 푸시, 수동 드라이런, 승인, 브랜치·환경 보호, 첫 데이터 대조와 롤백 명령을 정리했습니다. [공개 결정 기록](docs/rates-publication.json)만으로는 수집이나 배포가 시작되지 않습니다.
 
 1. 두 저장소 변수를 끄고 검토한 코드를 `main`에 반영한 뒤 수동 `dry-run`을 확인합니다.
 2. 승인 기록과 `fx-data`의 파일 목록을 확인합니다. `fx-rates`와 `github-pages` 환경은 `main` 브랜치로 제한합니다.
-3. `FX_PUBLIC_RATES_ENABLED=true`만 설정하고 `refresh`로 첫 공개 파일을 확인합니다. 이때부터 Git에 실측 데이터가 공개될 수 있습니다.
-4. 사이트 공개 승인 후 [Pages 소스](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)를 **GitHub Actions**로 지정하고 `FX_PAGES_ENABLED=true`를 추가한 뒤 수동 `deploy`를 실행합니다. 두 변수 모두 소문자 `true`만 허용합니다.
+3. 첫 갱신 직전에 저장소 변수 `FX_PUBLIC_RATES_ENABLED=true`와 `FX_PAGES_ENABLED=false`를 모두 확인합니다. 두 값이 맞을 때만 `main`에서 `refresh`를 실행해 첫 공개 파일을 확인합니다. 환율 갱신을 켠 시점부터 예약 작업도 데이터를 공개할 수 있습니다.
+4. 사이트 공개 승인 후 [Pages 소스](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)가 **GitHub Actions**인지 확인하고 두 변수를 모두 소문자 `true`로 설정합니다. **Actions → Refresh and Pages → Run workflow**에서 `main`과 `mode=deploy`를 선택합니다. 환율이 그대로여도 기존 `fx-data`의 최신 스냅샷을 검증하고 배포합니다. `mode=refresh`는 데이터가 바뀐 경우에만 배포 단계로 진행합니다.
 
 ### 첫 배포 확인과 복구
 

@@ -4,7 +4,7 @@
 
 ## 1. 코드만 올리고 드라이런 확인
 
-- [x] **Settings → Secrets and variables → Actions → Variables**에서 [저장소 변수](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) `FX_PUBLIC_RATES_ENABLED`와 `FX_PAGES_ENABLED`가 모두 `false`인지 확인했습니다. 환경 변수나 Secret에 넣지 않습니다.
+- [x] 최초 코드 푸시 전에 **Settings → Secrets and variables → Actions → Variables**에서 [저장소 변수](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) `FX_PUBLIC_RATES_ENABLED`와 `FX_PAGES_ENABLED`가 모두 `false`인지 확인했습니다. 환경 변수나 Secret에 넣지 않습니다.
 - [ ] **Settings → Actions → General**에서 저장소의 재사용 워크플로와 **Allow actions created by GitHub**를 허용하고 **Require actions to be pinned to a full-length commit SHA**를 선택합니다. **Workflow permissions** 기본값은 **Read repository contents and packages permissions**입니다. 포크 PR에 쓰기 권한이나 비밀값을 허용하지 않습니다. [Actions 설정](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
 - [x] 4C 최초 코드 푸시를 마쳤습니다. 다음 푸시도 아래 명령으로 로컬 `main`이 깨끗하고 첫 숫자(원격에만 있는 커밋)가 0인지 확인하세요. 기존 보호 규칙이 직접 푸시를 막으면 `git push origin main:refs/heads/review-first-deployment` 후 `main` 대상 PR로 진행합니다.
 
@@ -73,6 +73,13 @@ git push origin main:refs/heads/main
 
 ## 3. 첫 갱신 후 Pages 배포
 
+2026-12-19 퍼스 시각 17:45에 `main`의 `3050631`과 `fx-data`의 `43d5075`로 첫 배포를 마쳤습니다. 아래 번호는 최초 실행 순서입니다.
+
+- [x] [첫 갱신](https://github.com/Dae-Y/fx-lens/actions/runs/50470828103)으로 [스냅샷](https://github.com/Dae-Y/fx-lens/blob/43d507538bb5e5e6bae831429e571bc764fafca5/data/public/rates.json)을 게시하고 [무변경 재실행](https://github.com/Dae-Y/fx-lens/actions/runs/50471064221)에서 같은 커밋을 확인했습니다.
+- [x] 두 변수가 모두 `true`인 상태에서 [첫 Pages 배포](https://github.com/Dae-Y/fx-lens/actions/runs/50472280869)를 새 `mode=deploy`로 실행했습니다. `verify / test`·`build`·`deploy`가 성공했고 `refresh`는 생략됐습니다.
+- [x] [운영 사이트](https://dae-y.github.io/fx-lens/)와 배포 파일 19개에서 HTTP 200을 확인했습니다. [공개 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json)은 첫 배포 당시 승인본과 바이트 단위로 일치했습니다. 2015-01-02부터 2026-12-18까지 2,931건이며 당시 화면은 A$1당 868.68원이었습니다.
+- [ ] 소유자가 5번의 화면 검토를 진행합니다. 다음 예약 갱신은 [실행 목록](https://github.com/Dae-Y/fx-lens/actions/workflows/refresh.yml?query=event%3Aschedule)에서 결과와 데이터 변경 여부를 확인합니다.
+
 1. **첫 갱신을 별도로 승인한 뒤** 저장소 변수 중 `FX_PUBLIC_RATES_ENABLED`만 `true`로 바꿉니다. `FX_PAGES_ENABLED=false`를 유지합니다. **이때부터 예약 갱신도 Git에 실측 자료를 공개할 수 있습니다.** 현재 두 환경 모두 필수 검토자가 없어 승인 대기 없이 진행됩니다. 월~금 퍼스 17:15(`15 9 * * 1-5` UTC)와 겹치는지 확인합니다.
 2. 같은 **Run workflow**에서 `main`·`refresh`를 실행합니다. `verify`와 `refresh` 성공, `build`와 `deploy` 생략을 확인합니다. 첫 데이터 커밋의 변경이 `data/public/rates.json` 하나인지, 기준일이 실제 마지막 발표일인지 대조합니다. 변동이 없으면 새 커밋이 없습니다.
 
@@ -92,8 +99,8 @@ git push origin main:refs/heads/main
    print(d["provider"], d["coverage_start"], d["as_of"], d["source_url"], d["attribution"])'
    ```
 
-3. 소유자가 사이트 공개를 승인하면 **Settings → Pages → Build and deployment → Source → GitHub Actions**로 지정하고 `github-pages`의 `main` 제한을 재확인합니다. `FX_PAGES_ENABLED=true`를 추가하고 `FX_PUBLIC_RATES_ENABLED=true`를 유지합니다. [Pages 소스 설정](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
-4. 코드·데이터 커밋이 여전히 최신인지 확인한 뒤 `main`·`deploy`를 새로 실행합니다. `refresh`는 생략되고 읽기 전용 `build`가 `dist/`만 업로드합니다. `github-pages`에 필수 검토자를 추가했다면 승인 직전에도 최신 커밋을 대조하세요. `deploy` 결과와 URL을 확인합니다. 이후에는 변경된 갱신, `main` 푸시, 수동 `deploy`가 배포 경로입니다.
+3. 소유자가 사이트 공개를 승인하면 **Settings → Pages → Build and deployment → Source**가 **GitHub Actions**인지 확인하고 `github-pages`의 `main` 제한을 재확인합니다. `FX_PAGES_ENABLED=true`로 변경하고 `FX_PUBLIC_RATES_ENABLED=true`를 유지합니다. [Pages 소스 설정](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+4. 코드·데이터 커밋이 여전히 최신인지 확인한 뒤 **Actions → Refresh and Pages → Run workflow**에서 `main`과 `mode=deploy`를 선택해 새로 실행합니다. **환율이 그대로여도 배포할 수 있습니다.** 이 모드는 수집을 생략하고 최신 `fx-data` 스냅샷을 다시 검증해 `dist/`만 업로드합니다. `mode=refresh`는 데이터가 그대로면 빌드와 배포를 생략합니다. `github-pages`에 필수 검토자를 추가했다면 승인 직전에도 최신 커밋을 대조하세요. `deploy` 결과와 URL을 확인합니다. 이후에는 변경된 갱신, `main` 푸시, 수동 `deploy`가 배포 경로입니다.
 5. 아래에서 배포 JSON과 브랜치 파일이 일치해야 합니다. 출력일을 Actions의 `Verified as_of`, BNM 최종 관측일 및 [화면](https://dae-y.github.io/fx-lens/) 기준일과 대조합니다. 소유자가 한·영 출처와 라이선스, 1M·6M, 차트·글꼴 로딩과 미리보기·예시 표시가 없는지 확인합니다.
 
 ```bash

@@ -1,5 +1,42 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 4C 첫 GitHub Pages 운영 배포 완료
+
+**[운영 사이트](https://dae-y.github.io/fx-lens/) · [공개 환율 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json) · [배포 실행 #50472280869](https://github.com/Dae-Y/fx-lens/actions/runs/50472280869)**
+
+- `gh api`로 배포 전후에 원격 [`main`](https://github.com/Dae-Y/fx-lens/commit/305063192e10aa0eccd0247070fac15d0a4d1e0f) `305063192e10aa0eccd0247070fac15d0a4d1e0f`와 [`fx-data`](https://github.com/Dae-Y/fx-lens/commit/43d507538bb5e5e6bae831429e571bc764fafca5) `43d507538bb5e5e6bae831429e571bc764fafca5`가 동일함을 확인했습니다. 두 저장소 변수는 모두 소문자 `true`였습니다. Pages 소스는 GitHub Actions이며 HTTPS를 강제합니다. `github-pages`와 `fx-rates`의 배포 규칙은 각각 `main` 브랜치 하나만 허용합니다. 설정은 변경하지 않았습니다.
+- `gh workflow run refresh.yml --repo Dae-Y/fx-lens --ref main -f mode=deploy`로 새 실행을 시작했습니다. `gh api`로 실행 완료와 전체 작업·단계, 아티팩트 및 배포 상태를 확인했습니다. 퍼스 17:44:17~17:45:00에 `verify / test`, `build`, `deploy`가 성공했고 `refresh`는 생략됐습니다. 배포 ID는 `8685034022`입니다. 빌드 로그에서 승인된 데이터 SHA와 `Verified as_of 2026-12-18`을 확인했습니다.
+
+### 배포 파일과 실서비스 검증
+
+- 임시 경로에서 두 커밋의 파일만 사용해 Python `scripts.build.build(..., require_public=True)`와 `check_only=True`를 통과했습니다. 기존 로컬 `dist/`는 유지했습니다. `gh api repos/Dae-Y/fx-lens/actions/artifacts/17303154035/zip`으로 받은 아티팩트의 SHA-256이 GitHub 기록과 일치했습니다. 압축을 메모리에서 검사해 허용한 일반 파일 19개만 있고 로컬 검증본과 내용이 같은지 확인했습니다.
+- Python `http.client.HTTPSConnection`으로 `/fx-lens/`와 19개 파일을 GET 요청해 전부 HTTP 200을 받았습니다. HTML의 공개 모드, CSS 2개, 자체 JS 모듈 9개, ECharts 6.1.0, IBM Plex Sans WOFF2, SVG, 라이선스·NOTICE 및 공개 JSON을 대조했습니다. `scripts.build.check_paths`에서 프로젝트 하위 경로를 확인했습니다. 실서비스 파일과 아티팩트 모두 검증본과 바이트 단위로 일치했습니다.
+- `data/demo-rates.json`, `data/bnm-preview.json`, `data/private/rates.json`은 HEAD 요청에서 모두 404였습니다. 허용 목록과 `key_guard`·`scripts.build.BLOCKED` 검사에서 비공개 파일, 자격증명 패턴, 원본 CSV, RBA 관측값과 추가 데이터 파일은 발견되지 않았습니다.
+- 공개 JSON은 330,753바이트로 SHA-256이 `f1dedab15145cb841dacff8a6aacfd00eca7f09c4651a3d2cf89dc2bd2894560`입니다. `read_snapshot`과 `check_history`로 v1, 최초 관측일 2015-01-02, 기준일 2026-12-18, 승인 구간 2,931건과 날짜 해시를 확인했습니다. 최신 두 환율은 승인본과 일치했고 첫 배포 당시 화면에는 A$1당 868.68원이 표시됐습니다. [BNM 출처](https://data.gov.my/data-catalogue/exchangerates_daily_1200), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 링크와 FX Lens의 교차환율 계산 설명을 보존했습니다.
+- 로컬 오프라인 검사에서 `.venv/bin/python -m pytest -q` 225건, 그중 `.venv/bin/python -m pytest -q tests/test_workflows.py` 15건, `node --test --test-isolation=none` 34건을 통과했습니다. `git diff --check`, `git diff --cached --check`, `git fsck --full --no-reflogs --no-dangling`, `python3 scripts/key_guard.py check`와 `python3 scripts/key_guard.py history`도 통과했습니다. `git diff --cached --name-only` 결과는 비어 있습니다.
+
+### 다음 확인
+
+원격 `refresh.yml`은 활성 상태입니다. 유일한 예약 `15 9 * * 1-5`를 Python `ZoneInfo("Australia/Perth")`로 변환해 월~금 17:15를 확인했습니다. 다음 예정일은 2026-12-21 월요일입니다. 첫 예약 실행의 결과와 소유자의 한·영 화면 점검은 별도로 확인해야 합니다. 이번 배포에서는 브라우저 자동화를 사용하지 않았습니다.
+
+## 2026-12-19 (퍼스) · 4C 첫 BNM 운영 갱신과 무변경 재실행 완료
+
+- `gh api`로 원격 `main`의 `305063192e10aa0eccd0247070fac15d0a4d1e0f`와 로컬 코드가 같은지 확인했습니다. [워크플로](../.github/workflows/refresh.yml)의 수동 입력은 `mode` 하나이며 기본값은 `dry-run`, 데이터 갱신은 `refresh`입니다. 원격 승인 기록도 로컬 파일과 일치합니다. `fx-rates` 환경은 `main`만 허용하며 `fx-data`의 삭제·강제 푸시 차단 규칙은 활성 상태입니다.
+- 실행 전 저장소 변수 목록과 개별 조회에서 `FX_PUBLIC_RATES_ENABLED=true`, `FX_PAGES_ENABLED=true`가 확인됐습니다. `has_pages=false`이고 `github-pages` 배포 이력은 없지만 첫 데이터 커밋이 생기면 빌드·배포 조건을 충족할 수 있어 실행을 보류했습니다. 원격 `fx-data`의 [초기 커밋](https://github.com/Dae-Y/fx-lens/commit/74a6b2974eb71439493f16485529656b1fa308c0)은 부모와 파일이 없습니다.
+- `.venv/bin/python -m scripts.bnm --live --from 2015-01-01`로 [공식 정오 자료](https://data.gov.my/data-catalogue/exchangerates_daily_1200)를 메모리에서 확인했습니다. 2015-01-02~2026-12-18 관측일 2,931개와 날짜 해시가 [승인 기록](rates-publication.json)에 일치했습니다. Python `Fraction`으로 두 환율을 독립 계산한 결과 5,862개가 수집기와 일치했습니다. [BNM 화면](https://data.bnm.gov.my/dashboards/exchange-rates)의 최신 AUD·USD·100원 기준 고시값으로도 확인했습니다. 카탈로그는 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 명시합니다.
+- 오프라인 `.venv/bin/python -m pytest -q` 225건, `node --test --test-isolation=none` 34건 통과. 무변경 처리, 게시 승인 및 워크플로 조건을 포함합니다. `python3 scripts/key_guard.py check`와 `python3 scripts/key_guard.py history`를 통과했습니다.
+
+### 운영 실행과 원격 검증
+
+- 추가 승인 후 `gh api --method PATCH repos/Dae-Y/fx-lens/actions/variables/FX_PAGES_ENABLED -f name=FX_PAGES_ENABLED -f value=false`로 해당 변수만 변경했습니다. 개별 조회와 목록 조회, 실행 직전과 완료 후에 `FX_PUBLIC_RATES_ENABLED=true`, `FX_PAGES_ENABLED=false`를 확인했습니다. 그 외 저장소 설정과 워크플로는 변경하지 않았습니다.
+- `gh workflow run refresh.yml --repo Dae-Y/fx-lens --ref main -f mode=refresh`로 [첫 갱신](https://github.com/Dae-Y/fx-lens/actions/runs/50470828103)과 [무변경 재실행](https://github.com/Dae-Y/fx-lens/actions/runs/50471064221)을 차례로 실행했습니다. `gh api`로 완료까지 조회했습니다. 두 실행 모두 위 `main` SHA에서 `verify / test`와 `refresh` 성공, `build`와 `deploy` 생략, 아티팩트 0개입니다. 첫 실행만 [데이터 커밋](https://github.com/Dae-Y/fx-lens/commit/43d507538bb5e5e6bae831429e571bc764fafca5) `43d507538bb5e5e6bae831429e571bc764fafca5`을 추가했습니다.
+- GitHub 커밋·재귀 트리·파일 API와 `git fetch --no-tags origin refs/heads/fx-data:refs/remotes/origin/fx-data`, `git ls-remote --heads origin refs/heads/main refs/heads/fx-data`, `git rev-list --parents origin/fx-data`, `git ls-tree -rl origin/fx-data` 결과가 일치했습니다. 초기 빈 커밋과 데이터 커밋 2개, 일반 파일 `data/public/rates.json` 1개입니다. 전체 330,753바이트의 SHA-256은 `f1dedab15145cb841dacff8a6aacfd00eca7f09c4651a3d2cf89dc2bd2894560`입니다. 원본 CSV·비공개 파일·자격증명·RBA 관측값은 없습니다.
+- `git show origin/fx-data:data/public/rates.json`을 Python `read_snapshot`·`check_history`와 Node.js `loadSnapshot("public")`로 검증했습니다. v1 필드, BNM·data.gov.my 출처, CC BY 4.0 링크와 교차환율 계산 설명이 일치합니다. 2015-01-01~2026-12-18 기준 구간의 실제 관측은 2015-01-02부터 2,931건입니다. 중복·누락·주말 관측 0건, 최장 간격 6일입니다. 공식 CSV에서 독립 계산한 두 환율 5,862개와 JSON 전체 바이트가 일치했고 최신값은 BNM 화면의 100원 단위까지 반영해 대조했습니다. 재실행 후 원격 파일도 `cmp`로 대조했습니다.
+- 기존 로컬 복제본의 `git fsck`가 초기 빈 트리 누락을 보고했습니다. 임시 디렉터리에 `git clone --single-branch --no-tags --branch fx-data`로 받은 원격 복제본은 `git fsck --full --no-reflogs` 및 두 키 가드를 통과했습니다. 기존 복제본도 `git fetch --refetch --no-tags --no-auto-maintenance origin refs/heads/fx-data:refs/remotes/origin/fx-data` 후 `git fsck --full --no-reflogs --no-dangling`을 통과했습니다. 커밋과 브랜치 이력은 그대로입니다.
+- `.venv/bin/python -m pytest -q tests/test_workflows.py tests/test_public_rates.py tests/test_bnm.py` 104건 통과. 무변경 `refresh`에서 빌드 생략, 두 변수가 켜진 수동 `deploy`에서 갱신 생략 및 빌드 허용을 확인했습니다.
+
+**첫 갱신과 재실행에는 Pages 배포가 없었습니다.** 당시 조회에서 `has_pages=true`, `build_type=workflow`, `status=null`이며 `github-pages` 환경은 `main`만 허용하고 배포 이력은 0건입니다. 이후 별도 승인을 거쳐 같은 스냅샷을 수동 `deploy`로 배포했습니다. 위 첫 배포 기록을 참고하세요.
+
 ## 2026-12-19 (퍼스) · 4C 공개 범위 승인과 데이터 브랜치 준비
 
 소유자 승인에 따라 [공개 기록](rates-publication.json)의 `approved`를 `true`, `approved_on`을 `2026-12-19`로 바꿨습니다. 조회 시작일 `2015-01-01`, 검증 종료일 `2026-12-18`, 관측일 해시와 이용 근거는 그대로입니다. [BNM 공식 카탈로그](https://data.gov.my/data-catalogue/exchangerates_daily_1200)의 정오 `middle` 정의와 [CC BY 4.0 표시 조건](https://creativecommons.org/licenses/by/4.0/legalcode.en#s3a)을 확인했습니다. JSON과 한·영 화면에 BNM·data.gov.my 출처, 원본과 라이선스 링크, FX Lens의 계산 설명이 있습니다.
