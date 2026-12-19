@@ -126,8 +126,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require documented reuse rights
-        run: python3 -m scripts.public_rates --check-approval
+      - name: Require explicit Pages activation and documented reuse rights
+        env:
+          FX_PAGES_ENABLED: ${{ vars.FX_PAGES_ENABLED }}
+        run: |
+          # Actions expression comparisons ignore case. Require literal opt-in.
+          test "$FX_PAGES_ENABLED" = true
+          python3 -m scripts.public_rates --check-approval
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.refresh.outputs.data_sha || 'refs/heads/fx-data' }}

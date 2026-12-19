@@ -1,4 +1,4 @@
-import { isStale } from "../utils/snapshot.js";
+import { BNM_CREDIT, BNM_LICENCE, isStale } from "../utils/snapshot.js";
 import { createChart } from "./chart.js";
 
 const byId = (id) => document.getElementById(id);
@@ -29,12 +29,12 @@ export function renderEdition(snapshot, text, fmt, mode) {
   byId("provenance").textContent = demo ? text.demoNote : text.publicNote;
   const licence = byId("licence");
   licence.hidden = demo;
-  if (!demo) licence.href = "https://creativecommons.org/licenses/by/4.0/";
+  if (!demo) licence.href = BNM_LICENCE;
   const source = byId("source");
   source.hidden = !snapshot.source_url;
   if (snapshot.source_url) {
     source.href = snapshot.source_url;
-    source.textContent = snapshot.attribution;
+    source.textContent = BNM_CREDIT;
   }
 }
 

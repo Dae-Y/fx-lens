@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 import pytest
 
 from scripts import bnm, build, preview_bnm, public_rates
-from scripts.rates import Pair, RateError, decode_json, write_snapshot
+from scripts.rates import BNM_CREDIT, BNM_LICENCE, Pair, RateError, decode_json, write_snapshot
 
 BASE = "https://dae-y.github.io/fx-lens/"
 
@@ -76,6 +76,33 @@ def test_approved_path_still_requires_validated_non_fixture_provenance(site, app
         build.build(site, demo=True, require_public=True)
 
 
+def test_pages_contains_one_public_feed_with_standalone_credit(site, approved_checkout, bnm_csv, monkeypatch):
+    monkeypatch.setattr(bnm, "fetch", lambda: bnm_csv)
+    public_rates.public_rates(site, build.datetime.now(public_rates.PERTH), refresh=True)
+    snapshot = decode_json(approved_checkout.read_bytes())
+    assert snapshot["attribution"].startswith(BNM_CREDIT)
+    assert "CC BY 4.0 " + BNM_LICENCE in snapshot["attribution"]
+    assert "FX Lens calculated cross rates" in snapshot["attribution"]
+    build.build(site, demo=True)
+    for public in (False, True):
+        build.build(site, demo=False, require_public=public)
+        dist = site / "dist"
+        files = {p.relative_to(dist).as_posix(): p.read_bytes() for p in dist.rglob("*") if p.is_file()}
+        assert files.keys() == {*build.WEB, *build.VENDOR} | ({build.PUBLIC} if public else set())
+        for label in ("BNM local preview", "BNM 로컬 미리보기", build.PREVIEW, build.DEMO):
+            assert all(label.encode() not in raw for raw in files.values())
+        assert BNM_LICENCE.encode() in files["js/utils/snapshot.js"]
+        assert b"CC BY 4.0" in files["index.html"]
+        urls = re.findall(r'new URL\("([^"]+)"', files["js/utils/snapshot.js"].decode())
+        assert [urljoin(BASE + "js/utils/snapshot.js", url) for url in urls] == [BASE + build.PUBLIC]
+        if public:
+            assert files[build.PUBLIC] == approved_checkout.read_bytes()
+    snapshot["attribution"] = BNM_CREDIT
+    approved_checkout.write_text(json.dumps(snapshot), encoding="utf-8")
+    with pytest.raises(RateError):
+        build.build(site, demo=False, require_public=True)
+
+
 @pytest.fixture
 def proposed_site(site, monkeypatch, bnm_csv):
     # Only synthetic input and a temporary, unapproved decision.
@@ -93,6 +120,21 @@ def proposed_site(site, monkeypatch, bnm_csv):
     clock.now.return_value = datetime(2026, 12, 18, 17, 15, tzinfo=bnm.MALAYSIA)
     monkeypatch.setattr(preview_bnm, "datetime", clock)
     return site
+
+
+def test_only_an_explicit_preview_rebuild_can_upgrade_the_old_credit(proposed_site):
+    assert preview_bnm.main(["--live"]) == 0
+    path = proposed_site / preview_bnm.OUTPUT / build.PREVIEW
+    original = path.read_bytes()
+    data = decode_json(original)
+    data["attribution"] = BNM_CREDIT
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert preview_bnm.main(["--check"]) == 1
+    assert preview_bnm.main(["--live"]) == 0
+    assert path.read_bytes() == original
+    data["attribution"] = "unexpected source"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert preview_bnm.main(["--live"]) == 1
 
 
 def test_preview_is_explicit_local_and_separate_from_all_other_builds(proposed_site, monkeypatch):

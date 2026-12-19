@@ -1,12 +1,15 @@
 import { DAY, isDay, malaysiaToday, timestamp } from "./dates.js";
 
 const URLS = {
-  demo: new URL("../../data/demo-rates.json", import.meta.url),
-  preview: new URL("../../data/bnm-preview.json", import.meta.url),
+  demo: new URL("../../data/demo-rates.json", import.meta.url), // local-only
+  preview: new URL("../../data/bnm-preview.json", import.meta.url), // local-only
   public: new URL("../../data/public/rates.json", import.meta.url),
 };
 const BNM = "https://data.gov.my/data-catalogue/exchangerates_daily_1200";
-const ATTRIBUTION = "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)";
+export const BNM_CREDIT = "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)";
+export const BNM_LICENCE = "https://creativecommons.org/licenses/by/4.0/";
+const ATTRIBUTION = BNM_CREDIT + " · CC BY 4.0 " + BNM_LICENCE +
+  " · FX Lens calculated cross rates from the noon middle rates.";
 
 function validRate(value) {
   return Number.isFinite(value) && value > 0;

@@ -1,5 +1,50 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 4C 최초 코드 푸시 전 점검
+
+소유자가 4C 커밋, `main` 최초 코드 푸시와 수동 `dry-run`을 승인했습니다. 실측 자료 공개와 Pages 배포는 미승인입니다.
+
+- `git remote get-url`로 양방향 대상을 확인하고 `git fetch origin`, `git rev-list --left-right --count origin/main...main`, `git merge-base --is-ancestor origin/main main`을 실행했습니다. `Dae-Y/fx-lens`의 `main`은 `8a23fe4`였고 원격 전용 0개, 4C 이전 로컬 전용 5개였습니다.
+- `gh api`로 두 저장소 변수 `FX_PUBLIC_RATES_ENABLED=false`와 `FX_PAGES_ENABLED=false`를 확인했습니다. 푸시 전 브랜치는 `main` 하나, Actions 실행·아티팩트·Pages 배포 기록은 각 0건이며 `has_pages=false`입니다. [공개 기록](rates-publication.json)은 `approved=false`, `approved_on=null`입니다.
+- 아래 로컬 검사를 다시 실행해 Python 225건, 워크플로 15건(포함), Node.js 34건, JS 구문, 의존성, actionlint 1.7.12, 합성 표본 두 종류, 일반·데모 빌드와 기존 미리보기의 오프라인 검증을 통과했습니다. 공개 승인과 배포용 빌드는 각각 종료 코드 1로 차단됐습니다. 실측 조회는 하지 않았습니다.
+- `git ls-tree -r`와 `git cat-file`로 기존 5개 커밋 전체와 인덱스를 확인했습니다. 자격증명 패턴, 비공개 파일, 실측 스냅샷과 ZIP을 발견하지 못했습니다. 추적된 환율 표본은 합성 자료이며 두 키 가드도 통과했습니다.
+
+다음 확인은 [푸시 실행](https://github.com/Dae-Y/fx-lens/actions/workflows/refresh.yml?query=branch%3Amain+event%3Apush)과 [수동 실행](https://github.com/Dae-Y/fx-lens/actions/workflows/refresh.yml?query=branch%3Amain+event%3Aworkflow_dispatch)의 SHA, `verify / test` 결과와 운영 작업 생략 여부입니다. 이후 소유자가 [보호 설정 및 공개 범위](FIRST_DEPLOYMENT.ko.md)를 검토합니다.
+
+## 2026-12-19 (퍼스) · 4C 첫 배포 준비 검증
+
+### 4B 로컬 커밋
+
+`642ad8756e8cab1dc5c4fb8d1c5ca7d711801d5d` (`feat: integrate BNM historical exchange rates and validated real-data preview`)에 4B 파일 22개만 담았습니다. `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`와 `python3 scripts/key_guard.py history`를 확인했습니다. ZIP, 실측 자료, 자격증명, 캐시와 빌드 제외를 별도로 대조하고 커밋 직후 작업 트리가 깨끗한 상태에서 두 가드도 다시 통과했습니다. 실측 비교 기준은 반올림 전 값으로 검증했습니다. 승인된 화면은 비중과 백분위를 소수 한 자리로 표시합니다.
+
+### 실제 저장소와 공개 범위
+
+- `git status --short --branch`, `git rev-list --left-right --count origin/main...main`, `git log --oneline origin/main..main`으로 원격 전용 0개, 로컬 전용 5개를 확인했습니다. `origin`의 가져오기·푸시 대상은 모두 SSH로 `Dae-Y/fx-lens`입니다. 주소와 인증 정보는 출력하지 않았습니다.
+- [저장소](https://github.com/Dae-Y/fx-lens)의 공개 GitHub API를 인증 없이 조회했습니다. 기본 브랜치 `main`의 `8a23fe4`는 로컬 추적 참조와 같았습니다. 공개 브랜치는 `main` 하나이고 보호되지 않았으며 공개 조회에서 규칙 세트·환경이 각각 0개, `has_pages=false`였습니다. Actions 관리자 설정, 저장소 변수 값, 실제 토큰 쓰기 권한은 미확인입니다.
+- [공식 카탈로그](https://data.gov.my/data-catalogue/exchangerates_daily_1200)의 출처, 정오 `middle` 정의와 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode.en)을 대조했습니다. [제안](rates-publication.json)은 2015-01-01부터의 BNM 파생값만 대상으로 하며 `approved=false`, `approved_on=null`을 유지했습니다. 원본 CSV·RBA·비공개·미리보기·데모 파일은 공개하지 않습니다.
+- `scripts/rates.py`와 JS 로더에서 v1 `attribution`에 출처·라이선스 URL·교차환율 계산 설명을 보존합니다. `scripts/preview_bnm.py`에서 기존 미리보기만 이전 표기를 읽고 새로 검증해 갱신할 수 있게 했습니다. 원본 CSV를 오프라인으로 다시 사용해 로컬 미리보기를 갱신했습니다. 모든 관측값과 화면 표기는 유지했습니다.
+- `scripts/build.py`와 `js/`에서 일반·Pages 결과물에 로컬 미리보기 문구나 로컬 전용 JSON 경로가 남지 않도록 했습니다. [워크플로](../.github/workflows/refresh.yml)는 [조건식의 대소문자 처리](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions)와 별개로 두 활성화 변수 모두 소문자 `true`를 요구합니다.
+
+### 로컬 검사와 공개 메타데이터 확인
+
+| 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pytest -q`, `.venv/bin/python -m pytest -q tests/test_workflows.py` | 225건 통과. 그중 워크플로 15건 별도 통과 |
+| `node --test`, `node --test --test-isolation=none`, `node --check` | 2개 파일, 34건 및 자체 JS 구문 통과 |
+| `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml`, `.venv/bin/python -m pip --isolated --no-cache-dir check` | actionlint 1.7.12 통과, 의존성 충돌 없음 |
+| `.venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18`, `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run` | 합성 표본 각 2건 |
+| `.venv/bin/python -m scripts.build`와 `--check`, `--demo`와 `--demo --check`, `.venv/bin/python -m scripts.preview_bnm --check` | 일반 18개, 데모 19개, 기존 실측 미리보기 19개 통과. 마지막 `dist/`는 데모. 1M·6M 독립 대조와 2,931건의 관측일 해시 재확인 |
+| `.venv/bin/python -m scripts.public_rates --check-approval`, `.venv/bin/python -m scripts.build --require-public --check` | 현재 설정에서 예상대로 종료 코드 1. 성공 경로는 임시 합성 입력만 사용 |
+| 임시 Git 작업 트리에서 `/data/public/`만 선택한 최초 체크아웃과 합성 갱신 | 첫 파일 전 배포 차단, 첫 변경 경로 1개, 발표 지연·불완전 행 보존, 재개 확인. 검증된 임시 Pages 빌드 19개, JSON 일치, 실제 푸시 없음 |
+| `node --experimental-vm-modules --input-type=module` 및 빌드 경로 검사 | `/fx-lens/` 아래 HTML·CSS·글꼴·벤더 파일과 JS 9개 모듈 경로 확인. 모의 다음 발표일은 당일 전 거부, 모의 시각을 맞춘 뒤 정상 수용. 공개 URL 1개, 로드 실패 시 대체 없음 |
+| GitHub 공개 태그와 해당 SHA의 `action.yml` | 아래 4단계에서 기록한 공식 액션 6개와 내부 `actions/upload-artifact` 1개의 고정 SHA가 모두 해당 태그와 일치 |
+| `git diff --check`, `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, 두 `key_guard.py` 명령 | 통과. 스테이징 파일 없음. 4C 작업 파일 14개의 이름·공백·민감 패턴·실측 기준값과 문서의 로컬 링크도 별도 검사 |
+| 체크리스트 명령 5개 블록의 `bash -n`, 두 검증 명령에 합성 응답 주입 | 구문 통과. 정상 표본 수용, 날짜 불일치·브랜치 파일 불일치·데모·미리보기·라이선스 누락 차단. 실제 사이트 요청이나 푸시 없음 |
+
+CI와 `verify`는 `contents: read`, `fx-rates` 갱신만 `contents: write`, 빌드는 `contents: read`·`pages: read`, `github-pages` 배포만 `pages: write`·`id-token: write`입니다. [UTC 예약](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)은 `15 9 * * 1-5` 한 개로 퍼스 월~금 17:15입니다. 드라이런 외의 실행은 직렬화하고 기존 작업은 취소하지 않습니다. 대기 중인 실행은 새 요청으로 교체될 수 있습니다. 새 평일의 행 전체가 없을 때 휴장과 지연은 원표로 확인해야 합니다.
+
+이 준비 단계에서는 푸시, 원격 설정 변경, 공개 승인 기록, GitHub 실행과 배포, 개인 설정 접근, 모델 호출, 브라우저 검사는 하지 않았습니다.
+
 ## 2026-12-19 (퍼스) · 4B 최종 대조와 커밋 전 검사
 
 소유자가 BNM 미리보기 디자인과 계산 표시를 확인했습니다. 실측 자료 공개는 별도이며 아직 승인되지 않았습니다. 기존 화면과 계산 코드는 그대로 유지했습니다.

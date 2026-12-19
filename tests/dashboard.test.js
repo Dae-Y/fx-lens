@@ -137,10 +137,13 @@ test("public data uses the BNM session and refuses private or substituted source
     assert.throws(() => validateSnapshot(bad, "public", "2026-12-18"));
   }
   for (const lang of ["ko", "en"]) {
-    renderEdition(data, copy[lang], formatters(lang));
+    renderEdition(data, copy[lang], formatters(lang), "public");
     assert.equal(fields["as-of"].textContent, "BNM · " + copy[lang].asOf(formatters(lang).date(data.as_of)));
     assert.equal(fields.source.href, "https://data.gov.my/data-catalogue/exchangerates_daily_1200");
-    assert.equal(fields.source.textContent, data.attribution);
+    assert.equal(fields.source.textContent, "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)");
+    assert.ok(data.attribution.startsWith(fields.source.textContent));
+    assert.ok(data.attribution.includes("CC BY 4.0 " + fields.licence.href));
+    assert.ok(data.attribution.includes("FX Lens calculated cross rates"));
     assert.equal(fields.licence.href, "https://creativecommons.org/licenses/by/4.0/");
     assert.equal(fields.licence.hidden, false);
     assert.equal(fields.provenance.textContent, copy[lang].publicNote);

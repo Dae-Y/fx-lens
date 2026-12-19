@@ -4,7 +4,7 @@ export const copy = {
   ko: {
     language: "언어 선택",
     demo: "예시 데이터",
-    preview: "BNM 로컬 미리보기",
+    preview: "BNM 로컬 미리보기", // local-only
     asOf: (day) => day + " 기준",
     loading: "환율을 불러오는 중입니다.",
     unavailable: "아직 공개된 환율이 없습니다.",
@@ -93,7 +93,7 @@ export const copy = {
   en: {
     language: "Language",
     demo: "Demo data",
-    preview: "BNM local preview",
+    preview: "BNM local preview", // local-only
     asOf: (day) => "As at " + day,
     loading: "Loading rates…",
     unavailable: "No rates have been published yet.",

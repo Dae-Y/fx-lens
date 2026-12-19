@@ -10,8 +10,11 @@ from typing import NamedTuple
 
 SOURCE_URL = "https://www.rba.gov.au/statistics/frequency/exchange-rates.html"
 BNM_SOURCE_URL = "https://data.gov.my/data-catalogue/exchangerates_daily_1200"
-BNM_ATTRIBUTION = "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)"
+BNM_CREDIT = "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)"
 BNM_LICENCE = "https://creativecommons.org/licenses/by/4.0/"
+# The standalone v1 JSON must also credit the original work and explain the change.
+BNM_ATTRIBUTION = (f"{BNM_CREDIT} · CC BY 4.0 {BNM_LICENCE} · "
+                   "FX Lens calculated cross rates from the noon middle rates.")
 
 # Weekday gaps in F11.1 and NSW closures in the RBA holiday calendars.
 # Verify the next calendar before extending coverage. Never fill a gap with a price.
@@ -115,10 +118,13 @@ def snapshot(rates: Rates, origin: str) -> dict:
     }
 
 
-def read_snapshot(path: Path, origin: str, today: date) -> Rates:
+def read_snapshot(path: Path, origin: str, today: date, *, upgrade_preview: bool = False) -> Rates:
     data = decode_json(path.read_bytes())
     if not isinstance(data, dict) or type(data.get("schema_version")) is not int:
         raise RateError("Invalid snapshot schema.")
+    # Only rebuilding an existing 4B preview can migrate its old credit line.
+    if upgrade_preview and origin == "bnm" and data.get("attribution") == BNM_CREDIT:
+        data["attribution"] = BNM_ATTRIBUTION
     rows = data.get("rows")
     if not isinstance(rows, list) or not rows:
         raise RateError("Missing snapshot rows.")

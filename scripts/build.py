@@ -67,6 +67,11 @@ def select_mode(files: dict[str, bytes], mode: str) -> None:
     if files["index.html"].count(marker) != 1:
         raise BuildError("Missing or ambiguous snapshot mode.")
     files["index.html"] = files["index.html"].replace(marker, f'data-snapshot="{mode}"'.encode())
+    if mode in ("public", "unavailable"):
+        # Ship only the public endpoint and omit the local preview captions.
+        for name in ("js/utils/snapshot.js", "js/i18n/index.js"):
+            lines = files[name].splitlines(keepends=True)
+            files[name] = b"".join(line for line in lines if not line.rstrip().endswith(b"// local-only"))
 
 
 def bnm_json(rates: Rates) -> bytes:

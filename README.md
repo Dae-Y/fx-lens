@@ -4,7 +4,7 @@ A bilingual AUD/KRW dashboard with USD-based currency analysis, an offline demo 
 
 A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. 로컬에서 **BNM 실측 환율**과 **합성 예시 데이터**를 따로 검토할 수 있습니다. 두 모드 모두 API 키나 개인 설정이 필요 없습니다.
 
-**실측 환율 공개와 Pages 배포는 꺼져 있습니다.** 공개 공급자 후보는 말레이시아 중앙은행(BNM)입니다. 소유자가 공개 범위와 이용 조건을 검토한 뒤 [운영 절차](#github-actions와-pages)를 따르세요.
+**실측 환율 공개와 Pages 배포는 꺼져 있습니다.** 공개 공급자 후보는 말레이시아 중앙은행(BNM)입니다. 소유자가 공개 범위와 이용 조건을 검토한 뒤 [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)를 따르세요.
 
 ## BNM 실측 환율 로컬 미리보기
 
@@ -18,7 +18,7 @@ WSL/Linux와 Python 3.11 이상에서 저장소 루트를 기준으로 실행하
 [BNM 미리보기 열기](http://127.0.0.1:8002/) · 종료는 `Ctrl+C`입니다. 상단의 **BNM 로컬 미리보기**와 실제 기준일을 확인하세요. `ALL`은 첫 관측일부터 마지막 관측일까지 전체를 표시합니다. 기간을 바꾸면 같은 BNM 관측값으로 차트와 기여도, 비교 금액, 환율 위치를 다시 계산합니다.
 
 - `--live`는 공식 CSV를 메모리에서 검증한 뒤 Git에서 제외된 `.cache/bnm-preview/dist/`에만 사이트를 만듭니다. 이 폴더의 유일한 환율 파일은 `data/bnm-preview.json`입니다. 루트의 `dist/`, 공개 브랜치, 비공개 RBA 자료, 합성 데모를 사용하거나 변경하지 않습니다.
-- 검증에 실패하면 기존 미리보기를 유지하고 위 명령의 서버는 시작하지 않습니다. 이미 만든 미리보기를 다시 확인할 때는 첫 줄의 `--live`를 `--check`로 바꾸면 네트워크 요청 없이 검사합니다. 오래됐거나 소스와 다른 빌드는 검사를 통과하지 못합니다.
+- 검증에 실패하면 기존 미리보기를 유지하고 위 명령의 서버는 시작하지 않습니다. 이미 만든 미리보기를 다시 확인할 때는 첫 줄의 `--live`를 `--check`로 바꾸면 네트워크 요청 없이 검사합니다. 오래됐거나 소스와 다른 빌드는 검사를 통과하지 못합니다. 예전 출처 표기로 만든 4B 미리보기는 `--live`로 다시 만들면 기존 이력을 대조한 뒤 라이선스 표기를 갱신합니다.
 - 로컬 주소에만 바인딩하고 위 미리보기 폴더만 제공하세요. 프로젝트 루트와 캐시 전체를 제공하거나 미리보기 파일을 Git, Pages 또는 아티팩트에 넣지 마세요. 이 명령은 공개 권한을 변경하지 않습니다.
 
 ## 데모 미리보기
@@ -59,7 +59,7 @@ python3 -m venv .venv
 .venv/bin/python -m scripts.build --check
 ```
 
-일반 빌드는 환율 없음 상태를 표시합니다. 과거 공개 파일, 비공개 수집 경로, 캐시, 데모 파일을 사용하지 않습니다. 빌드할 때 허용 목록으로 `dist/`를 새로 만들고 파일 내용, 의존성 체크섬, `/fx-lens/` 아래의 HTML·JS·CSS 경로를 검증합니다. `--check`는 기존 결과만 검사합니다. 데모로 돌아가려면 `--demo`로 다시 빌드하세요. Pages 전용 `--require-public`은 승인과 최신 데이터가 모두 있어야 통과합니다.
+일반 빌드는 환율 없음 상태를 표시합니다. 과거 공개 파일, 비공개 수집 경로, 캐시, 데모 파일을 사용하지 않습니다. 빌드할 때 허용 목록으로 `dist/`를 새로 만들고 파일 내용, 의존성 체크섬, `/fx-lens/` 아래의 HTML·JS·CSS 경로를 검증합니다. `--check`는 기존 결과만 검사합니다. 데모로 돌아가려면 `--demo`로 다시 빌드하세요. Pages 전용 `--require-public`은 승인과 최신 데이터가 모두 있어야 통과합니다. 일반·Pages 빌드의 JS에서는 로컬 미리보기 문구와 데모·미리보기 JSON 주소를 제거합니다. 공개 파일을 읽지 못하면 오류를 표시합니다.
 
 차트와 글꼴은 [Apache ECharts 6.1.0](https://github.com/apache/echarts/releases/tag/6.1.0)의 Common 빌드와 [IBM Plex Sans](https://github.com/IBM/plex)의 라틴 가변 글꼴(Fontsource 5.3.1)을 사용합니다. [Apache 라이선스](vendor/echarts-6.1.0/LICENSE), [NOTICE](vendor/echarts-6.1.0/NOTICE), [글꼴 라이선스](vendor/ibm-plex-sans-5.3.1/LICENSE)를 함께 제공합니다. 별도의 npm 설치나 외부 CDN 연결은 필요 없습니다.
 
@@ -119,7 +119,7 @@ node --test --test-isolation=none
 | --- | --- |
 | `schema_version` | 정수 `1` |
 | `origin`, `provider` | 공개 후보는 `bnm`과 `BNM`, 비공개는 `frankfurter`와 `RBA`, 예시는 `fixture`와 `synthetic` |
-| `source_url`, `attribution` | BNM은 말레이시아 정부 카탈로그와 BNM 출처, RBA는 [일별 환율표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html) 주소와 연도별 출처, 예시는 `null`과 `Synthetic demo data` |
+| `source_url`, `attribution` | BNM은 말레이시아 정부 카탈로그, BNM 출처, CC BY 4.0 링크와 FX Lens가 교차환율을 계산했다는 설명, RBA는 [일별 환율표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html) 주소와 연도별 출처, 예시는 `null`과 `Synthetic demo data` |
 | `coverage_start`, `as_of` | 첫 행과 마지막 행의 날짜 `YYYY-MM-DD`. 저장된 범위와 행을 대조해 앞뒤 누락을 검사합니다. |
 | `rows[]` | 오름차순으로 정렬한 고유 발표일 `date`, A$1당 미국 달러 `aud_usd`와 원화 `aud_krw` |
 
@@ -145,18 +145,12 @@ RBA 실측 환율은 로컬 검증에만 사용합니다. [계열 정의](https:
 
 ### 소유자의 활성화 순서
 
-1. 소유자가 검토한 워크플로가 `Dae-Y/fx-lens`의 기본 브랜치 `main`에 있어야 합니다. **Settings → Rules → Rulesets**에서 `main`을 보호하고 PR 검토와 읽기 전용 CI 통과를 요구하세요. 강제 푸시와 브랜치 삭제는 차단하세요. **Settings → Actions → General**에서 GitHub 공식 Actions와 이 저장소의 재사용 워크플로를 허용하고 기본 토큰 권한은 읽기 전용으로 두세요. 포크 PR에 쓰기 권한이나 비밀값을 전달하지 마세요. 외부 키와 개인 토큰은 필요 없습니다.
-2. 두 저장소 변수를 설정하지 않은 상태에서 **Actions → Refresh and Pages → Run workflow**에서 `main`, `dry-run`을 선택하세요. [수동 실행 안내](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)에 따라 `verify` 통과와 `refresh`·`build`·`deploy` 생략을 확인하세요. 로컬에서는 아래 명령으로 합성 표본 부분을 재현할 수 있습니다.
+[첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)에 초기 푸시, 수동 드라이런, 승인, 브랜치·환경 보호, 첫 데이터 대조와 롤백 명령을 정리했습니다. [공개 결정 기록](docs/rates-publication.json)은 미승인 상태입니다. 미리보기 검토와 공개 승인을 구분합니다.
 
-   ```bash
-   .venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run
-   .venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
-   ```
-
-3. **소유자 승인 전에는 여기에서 중단합니다.** 로컬 미리보기에서 실측 환율과 출처를 확인하고 Git·Pages 공개 범위 및 CC BY 4.0 표기를 검토하세요. [공개 결정 기록](docs/rates-publication.json)의 출처, 세션, 라이선스, `reuse_basis`, 조회 시작일과 검증한 날짜 범위를 확인하세요. 현재 `approved=false`, `approved_on=null`입니다. 소유자가 공개를 승인한 뒤에만 `approved_on`에 승인일(`YYYY-MM-DD`), `approved`에 `true`를 기록해 검토를 거치세요.
-4. 검토한 `main`에서 별도 `fx-data` 브랜치를 한 번 만드세요. 이 브랜치도 삭제와 강제 푸시를 차단하고 승인된 갱신 작업만 일반 푸시할 수 있도록 관리하세요. **Settings → Environments**에 `fx-rates`와 `github-pages`를 만들고 두 환경 모두 **Deployment branches and tags → Selected branches and tags → Branch → main**만 허용하세요. 첫 배포에는 검토자를 둘 수 있습니다. 검토자를 계속 두면 예약 실행도 승인을 기다립니다. [환경 보호 설정](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-5. **Settings → Secrets and variables → Actions → Variables → New repository variable**에서 `FX_PUBLIC_RATES_ENABLED`만 소문자 `true`로 설정하세요. 이 시점부터 **Git에 실측 자료가 공개될 수 있습니다**. 수동 `refresh`를 실행해 `fx-data`의 변경 경로가 `data/public/rates.json` 하나인지, 출처와 `as_of`가 마지막 발표일인지 확인하세요. 변동이 없으면 커밋과 자동 배포를 생략합니다.
-6. **Settings → Pages → Build and deployment → Source → GitHub Actions**를 선택하세요. 같은 저장소 변수 화면에서 `FX_PAGES_ENABLED`를 `true`로 설정한 뒤 수동 `deploy`를 실행하세요. [공식 Pages 절차](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)에 따라 읽기 전용 빌드가 검증한 `dist/`만 업로드합니다. `github-pages` 환경의 별도 작업만 `pages: write`, `id-token: write`를 받습니다.
+1. 두 저장소 변수를 끄고 검토한 코드를 `main`에 반영한 뒤 수동 `dry-run`을 확인합니다.
+2. 실측 공개를 승인한 뒤에만 승인 기록과 `fx-data`를 준비합니다. `fx-rates`와 `github-pages` 환경은 `main` 브랜치로 제한합니다.
+3. `FX_PUBLIC_RATES_ENABLED=true`만 설정하고 `refresh`로 첫 공개 파일을 확인합니다. 이때부터 Git에 실측 데이터가 공개될 수 있습니다.
+4. 사이트 공개 승인 후 [Pages 소스](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)를 **GitHub Actions**로 지정하고 `FX_PAGES_ENABLED=true`를 추가한 뒤 수동 `deploy`를 실행합니다. 두 변수 모두 소문자 `true`만 허용합니다.
 
 ### 첫 배포 확인과 복구
 

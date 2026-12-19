@@ -16,7 +16,7 @@ def preview(root: Path, now: datetime, *, live: bool) -> Rates:
     _, coverage = public_rates.read_decision(root, today)
     output = root / OUTPUT
     path = public_rates.safe_path(root, f"{OUTPUT}/{build.PREVIEW}")
-    previous = read_snapshot(path, "bnm", today) if output.exists() else {}
+    previous = read_snapshot(path, "bnm", today, upgrade_preview=live) if output.exists() else {}
     if live:
         rates = public_rates.collect(previous, coverage, now)
     else:

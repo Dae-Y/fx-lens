@@ -137,7 +137,9 @@ def gate(job, context):
         assert isinstance(node.ops[0], (ast.Eq, ast.NotEq))
         left = context[ast.unparse(node.left)]
         right = ast.literal_eval(node.comparators[0])
-        return (left == right) == isinstance(node.ops[0], ast.Eq)
+        # GitHub string comparisons are case-insensitive. Critical opt-ins are
+        # additionally verified in the runner before collecting or uploading.
+        return (left.lower() == right.lower()) == isinstance(node.ops[0], ast.Eq)
 
     return check(ast.parse(expr, mode="eval").body)
 
@@ -197,6 +199,22 @@ def test_publication_gates_fail_closed():
         assert not gate("deploy", context("push") | override)
 
 
+def test_pages_build_requires_literal_opt_in_before_data_checkout():
+    steps = JOBS["build"]["steps"]
+    verify = next(s for s in steps if "--check-approval" in s.get("run", ""))
+    checkout = next(s for s in steps if s.get("with", {}).get("path") == "published")
+    assert steps.index(verify) < steps.index(checkout)
+    assert verify["env"]["FX_PAGES_ENABLED"] == "${{ vars.FX_PAGES_ENABLED }}"
+    assert gate("build", context("push", **{"vars.FX_PAGES_ENABLED": "TRUE"}))
+    # Exercise the actual shell guard without starting the approval CLI.
+    script = verify["run"].replace("python3 -m scripts.public_rates --check-approval", "echo passed")
+    for value in ("", "false", "1", "TRUE", "True", "true"):
+        result = subprocess.run(["bash", "-e", "-c", script], env={"FX_PAGES_ENABLED": value},
+                                text=True, capture_output=True)
+        assert (result.returncode == 0) == (value == "true")
+        assert result.stdout == ("passed\n" if value == "true" else "")
+
+
 def test_serial_writer_and_exact_state_pages_deployment():
     assert REFRESH["permissions"] == {}
     assert set(JOBS) == {"verify", "refresh", "build", "deploy"}
@@ -223,6 +241,8 @@ def test_serial_writer_and_exact_state_pages_deployment():
     assert build["permissions"] == {"contents": "read", "pages": "read"}
     assert build["steps"][0]["with"]["ref"] == "${{ github.sha }}"
     assert "needs.refresh.outputs.data_sha || 'refs/heads/fx-data'" in str(build["steps"])
+    pages = next(step for step in build["steps"] if step.get("uses", "").startswith("actions/configure-pages@"))
+    assert pages["with"]["enablement"] is False
     assert "scripts.build --require-public --check" in commands(build)
     assert "--demo" not in commands(build)
     upload = build["steps"][-1]

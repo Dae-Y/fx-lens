@@ -109,6 +109,41 @@ def test_public_refresh_is_independent_and_idempotent(tmp_path, approved_checkou
     assert not (tmp_path / public_rates.PUBLIC).exists()
 
 
+def test_delayed_weekday_preserves_the_last_real_date_until_the_new_row_arrives(
+        tmp_path, approved_checkout, monkeypatch, bnm_csv, capsys):
+    fetch = Mock(return_value=bnm_csv)
+    monkeypatch.setattr(bnm, "fetch", fetch)
+    friday = public_rates.public_rates(tmp_path, NOW, refresh=True)
+    original, stat = approved_checkout.read_bytes(), approved_checkout.stat()
+    monday = NOW.replace(day=21)
+    assert public_rates.public_rates(tmp_path, monday, refresh=True) == friday
+    assert "2026-12-21" in capsys.readouterr().err
+    assert approved_checkout.read_bytes() == original
+    assert approved_checkout.stat().st_mtime_ns == stat.st_mtime_ns
+    assert rates.decode_json(original)["as_of"] == LAST.isoformat()
+    fetch.return_value += b"2026-12-21,buying,4.0,2.4,0.003\n"
+    with pytest.raises(rates.RateError, match="Missing BNM middle"):
+        public_rates.public_rates(tmp_path, monday, refresh=True)
+    assert approved_checkout.read_bytes() == original
+    fetch.return_value += b"2026-12-21,middle,4.1,2.5,0.003\n"
+    updated = public_rates.public_rates(tmp_path, monday, refresh=True)
+    assert friday.items() <= updated.items()
+    assert rates.decode_json(approved_checkout.read_bytes())["as_of"] == monday.date().isoformat()
+
+
+def test_missing_data_checkout_or_unseeded_deploy_stops_before_fetch(
+        tmp_path, approved_checkout, monkeypatch):
+    fetch = Mock(side_effect=AssertionError("Unexpected source request"))
+    monkeypatch.setattr(bnm, "fetch", fetch)
+    with pytest.raises(rates.RateError, match="bounds"):
+        public_rates.public_rates(tmp_path, NOW)
+    (tmp_path / "published").rmdir()
+    with pytest.raises(rates.RateError, match="Missing fx-data"):
+        public_rates.public_rates(tmp_path, NOW, refresh=True)
+    fetch.assert_not_called()
+    assert not approved_checkout.exists()
+
+
 def test_outage_partial_response_and_revision_preserve_public_history(
         tmp_path, approved_checkout, monkeypatch, bnm_csv):
     base = bnm.normalise(bnm_csv, FIRST, LAST, LAST)
