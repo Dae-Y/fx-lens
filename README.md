@@ -2,9 +2,24 @@
 
 A bilingual AUD/KRW dashboard with USD-based currency analysis, an offline demo and a separate daily rates pipeline.
 
-A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. **합성 예시 데이터**로 화면을 검토할 수 있습니다. 대시보드와 오프라인 테스트에는 API 키나 개인 설정이 필요하지 않습니다.
+A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. 로컬에서 **BNM 실측 환율**과 **합성 예시 데이터**를 따로 검토할 수 있습니다. 두 모드 모두 API 키나 개인 설정이 필요 없습니다.
 
-**실측 환율 공개와 Pages 배포는 기본적으로 꺼져 있습니다.** 재배포 권한은 아직 확인되지 않았습니다. [운영 절차](#github-actions와-pages)를 먼저 확인하세요.
+**실측 환율 공개와 Pages 배포는 꺼져 있습니다.** 공개 공급자 후보는 말레이시아 중앙은행(BNM)입니다. 소유자가 공개 범위와 이용 조건을 검토한 뒤 [운영 절차](#github-actions와-pages)를 따르세요.
+
+## BNM 실측 환율 로컬 미리보기
+
+WSL/Linux와 Python 3.11 이상에서 저장소 루트를 기준으로 실행하세요. 가상환경이 없으면 먼저 `python3 -m venv .venv`를 실행하세요.
+
+```bash
+.venv/bin/python -m scripts.preview_bnm --live &&
+.venv/bin/python -m http.server 8002 --bind 127.0.0.1 --directory .cache/bnm-preview/dist
+```
+
+[BNM 미리보기 열기](http://127.0.0.1:8002/) · 종료는 `Ctrl+C`입니다. 상단의 **BNM 로컬 미리보기**와 실제 기준일을 확인하세요. `ALL`은 첫 관측일부터 마지막 관측일까지 전체를 표시합니다. 기간을 바꾸면 같은 BNM 관측값으로 차트와 기여도, 비교 금액, 환율 위치를 다시 계산합니다.
+
+- `--live`는 공식 CSV를 메모리에서 검증한 뒤 Git에서 제외된 `.cache/bnm-preview/dist/`에만 사이트를 만듭니다. 이 폴더의 유일한 환율 파일은 `data/bnm-preview.json`입니다. 루트의 `dist/`, 공개 브랜치, 비공개 RBA 자료, 합성 데모를 사용하거나 변경하지 않습니다.
+- 검증에 실패하면 기존 미리보기를 유지하고 위 명령의 서버는 시작하지 않습니다. 이미 만든 미리보기를 다시 확인할 때는 첫 줄의 `--live`를 `--check`로 바꾸면 네트워크 요청 없이 검사합니다. 오래됐거나 소스와 다른 빌드는 검사를 통과하지 못합니다.
+- 로컬 주소에만 바인딩하고 위 미리보기 폴더만 제공하세요. 프로젝트 루트와 캐시 전체를 제공하거나 미리보기 파일을 Git, Pages 또는 아티팩트에 넣지 마세요. 이 명령은 공개 권한을 변경하지 않습니다.
 
 ## 데모 미리보기
 
@@ -64,7 +79,28 @@ node --test --test-isolation=none
 
 마지막 명령은 Git에서 제외된 `.cache/fixtures/demo-rates.json`에 이틀치 합성 데이터를 저장합니다. 입력 파일은 RBA 응답 형식만 본뜬 테스트용 예시입니다. 결과의 `origin`은 `fixture`, `provider`는 `synthetic`입니다. 같은 입력으로 다시 실행하면 `unchanged`가 나오고 파일과 수정 시각이 유지됩니다.
 
-## 공개 데이터 확인과 로컬 갱신
+## BNM 정오 중간환율 검증
+
+말레이시아 정부의 [Daily Exchange Rates (1200)](https://data.gov.my/data-catalogue/exchangerates_daily_1200)에서 제공하는 [전체 CSV](https://storage.data.gov.my/finsector/exr/daily_1200.csv)를 사용합니다. [BNM의 12시 중간환율](https://data.bnm.gov.my/dashboards/exchange-rates)은 말레이시아 현지 시각 기준입니다. 파일은 각 외화 **1단위당 링깃**으로 표시합니다. BNM 화면의 원화 단위는 100원일 수 있지만 CSV의 `KRW`에는 이미 1원 기준 값이 들어 있습니다.
+
+```bash
+.venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
+.venv/bin/python -m scripts.bnm --live --from 2015-01-01 --to 2026-12-18
+```
+
+첫 명령은 [합성 표본](tests/fixtures/bnm-1200.csv), 두 번째 명령은 공식 CSV를 메모리에서만 검사합니다. 날짜는 양 끝을 포함합니다. 실측 확인에서 `--to`를 생략하면 말레이시아 현지 시각으로 정오가 지난 날짜까지 조회합니다.
+
+**2015-01-01부터 2026-12-18까지** 원본 8,793행, 고유 중간환율 2,931건을 확인했습니다. 첫 관측일은 2015-01-02, 마지막은 2026-12-18이며 중간환율 누락·중복은 각각 0건, 최장 간격은 6일입니다. 이 수치는 해당 기간의 검증 결과입니다. 이후 갱신에는 고정된 행 수를 요구하지 않습니다.
+
+같은 날짜의 `rate_type=middle` 한 행에서 `AUD/USD = AUD ÷ USD`, `USD/KRW = USD ÷ KRW`, `AUD/KRW = AUD ÷ KRW`를 50자리 정밀도의 `Decimal`로 계산합니다. 완성된 두 AUD 환율만 스냅샷의 숫자 형식으로 변환하고, 대시보드의 `AUD/KRW ÷ AUD/USD`를 원본의 `USD ÷ KRW`와 대조합니다. 매수·매도 행은 날짜 누락 검사에 활용하며 환율을 채우는 데 쓰지 않습니다.
+
+[공개 결정 기록](docs/rates-publication.json)의 `coverage_start`는 조회 시작일 제안값인 `2015-01-01`입니다. 스냅샷의 같은 이름 필드에는 실제 첫 관측일을 기록합니다. `session_dates_sha256`은 조회 시작일부터 `reviewed_through`까지의 관측일만 오름차순으로 정렬해 각 `YYYY-MM-DD` 뒤에 LF를 붙인 뒤 계산한 SHA-256입니다. 이 구간은 하루치 행이 통째로 사라져도 감지합니다. 이후 날짜는 계속 추가할 수 있습니다.
+
+더 오래된 이력을 검토할 때는 위 실측 명령의 `--from`을 앞당기세요. 원본과 대조한 뒤 조회 시작일, 검증한 마지막 관측일과 명령에 출력된 날짜 해시를 함께 갱신하고 공개 범위를 다시 승인합니다. 기존 관측일과 값은 모두 보존해야 합니다. `ALL`에는 확장한 기간도 자동으로 포함됩니다.
+
+카탈로그는 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 명시합니다. FX Lens는 Bank Negara Malaysia와 data.gov.my를 출처로 표시하고 원본과 라이선스를 연결하며 교차환율을 직접 계산했음을 두 언어로 안내합니다. BNM이 FX Lens를 보증한다는 의미는 없습니다.
+
+## 비공개 RBA 수집과 로컬 갱신
 
 저장된 실측 이력이 없을 때는 아래 명령으로 [Frankfurter v2의 RBA 전용 자료](https://frankfurter.dev/providers/rba/)를 이틀만 조회할 수 있습니다. `--dry-run`은 파일을 쓰지 않습니다.
 
@@ -82,16 +118,16 @@ node --test --test-isolation=none
 | 필드 | 의미 |
 | --- | --- |
 | `schema_version` | 정수 `1` |
-| `origin`, `provider` | 실측은 `frankfurter`와 `RBA`, 예시는 `fixture`와 `synthetic` |
-| `source_url`, `attribution` | 실측은 [RBA 일별 환율표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html) 주소와 연도별 출처, 예시는 `null`과 `Synthetic demo data` |
+| `origin`, `provider` | 공개 후보는 `bnm`과 `BNM`, 비공개는 `frankfurter`와 `RBA`, 예시는 `fixture`와 `synthetic` |
+| `source_url`, `attribution` | BNM은 말레이시아 정부 카탈로그와 BNM 출처, RBA는 [일별 환율표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html) 주소와 연도별 출처, 예시는 `null`과 `Synthetic demo data` |
 | `coverage_start`, `as_of` | 첫 행과 마지막 행의 날짜 `YYYY-MM-DD`. 저장된 범위와 행을 대조해 앞뒤 누락을 검사합니다. |
 | `rows[]` | 오름차순으로 정렬한 고유 발표일 `date`, A$1당 미국 달러 `aud_usd`와 원화 `aud_krw` |
 
-같은 RBA 발표일의 두 값만 짝지으며 반올림하거나 휴장일을 보간하지 않습니다. USD 1달러당 원화는 필요할 때 `aud_krw / aud_usd`로 계산합니다. 이 교차환율은 FX Lens의 계산값입니다. 참고 환율에는 환전 마진과 수수료가 포함되지 않습니다.
+같은 공급자와 발표일의 값만 짝지으며 휴장일을 보간하지 않습니다. USD 1달러당 원화는 필요할 때 `aud_krw / aud_usd`로 계산합니다. 이 교차환율은 FX Lens의 계산값입니다. 참고 환율에는 환전 마진과 수수료가 포함되지 않습니다.
 
 ## 공개 범위
 
-실측 환율은 로컬 검증에 사용합니다. [계열 정의](https://www.rba.gov.au/statistics/frequency/definitions-sources.html)에 따르면 USD 계열은 통상 WM/Reuters 기준값을 사용합니다. [RBA 이용 조건 2·3·5절](https://www.rba.gov.au/copyright/)과 [LSEG의 WMR 안내](https://www.lseg.com/en/ftse-russell/benchmarks/wmr-fx-benchmarks)를 참고해 재배포 권한을 확인하기 전에는 실측 원자료와 파생 자료를 Git이나 공개 사이트에 넣지 마세요. RBA는 이 프로젝트를 보증하지 않습니다.
+RBA 실측 환율은 로컬 검증에만 사용합니다. [계열 정의](https://www.rba.gov.au/statistics/frequency/definitions-sources.html)에 따르면 USD 계열은 통상 WM/Reuters 기준값을 사용합니다. [RBA 이용 조건 2·3·5절](https://www.rba.gov.au/copyright/)과 [LSEG의 WMR 안내](https://www.lseg.com/en/ftse-russell/benchmarks/wmr-fx-benchmarks)를 참고해 재배포 권한을 확인하기 전에는 해당 원자료와 파생 자료를 Git이나 공개 사이트에 넣지 마세요. RBA는 이 프로젝트를 보증하지 않습니다.
 
 리뷰 전 버전의 `.cache/fixtures/rates.json`과 `main` 작업 트리의 `data/public/rates.json`은 수집과 배포에 사용하지 않습니다. 기존 실측 파일이 있다면 커밋·배포 전에 공개 경로와 Git 추적 대상에서 제외하세요. 데모 화면에는 예시 데이터임을 명시합니다.
 
@@ -105,7 +141,7 @@ node --test --test-isolation=none
 | 평일 17:15 퍼스 또는 수동 `refresh` | 승인 후 변경된 환율만 `fx-data`에 기록 | 배포 활성화 시 같은 실행에서 변경된 커밋을 사용 |
 | `main` 푸시 또는 수동 `deploy` | 기존 승인본 검증, 공급자 요청 없음 | 배포 활성화 시 최신 승인본으로 빌드 |
 
-예약은 [GitHub의 UTC 기준](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)으로 `15 9 * * 1-5` 한 개입니다. 실행이 지연돼도 퍼스 17:15를 지난 가장 최근 날짜까지의 실제 RBA 발표일만 사용합니다. NSW 휴장일과 주말은 건너뜁니다. 퍼스 월요일 07:15에 해당하는 `15 23 * * 0`은 향후 주간 작업의 시각 변환만 테스트하며 예약하지 않았습니다. **2028년 전**에 [RBA 휴장일 공지](https://www.rba.gov.au/schedules-events/bank-holidays-2027.html)를 바탕으로 `scripts/rates.py`의 달력을 갱신하세요.
+예약은 [GitHub의 UTC 기준](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)으로 `15 9 * * 1-5` 한 개입니다. 공개 경로는 말레이시아 정오가 지난 날짜까지 BNM이 실제 제공한 관측일을 사용합니다. NSW 달력은 비공개 RBA에만 적용합니다. 퍼스 월요일 07:15에 해당하는 `15 23 * * 0`은 향후 주간 작업의 시각 변환만 테스트하며 예약하지 않았습니다.
 
 ### 소유자의 활성화 순서
 
@@ -114,17 +150,19 @@ node --test --test-isolation=none
 
    ```bash
    .venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run
+   .venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
    ```
 
-3. **현재는 여기에서 중단합니다.** Frankfurter 경유 RBA 자료의 2023년 이후 이력, 두 통화, 파생 계산, Git 이력과 Pages 공개까지 허용되는지 확인하세요. 출처 표기만으로 재배포를 승인하지 않습니다. 권한 확인 후 [공개 결정 기록](docs/rates-publication.json)의 공급자·주소를 대조하고 `reuse_basis`에 확인 가능한 근거와 허용 범위, `approved_on`에 승인일(`YYYY-MM-DD`), `approved`에 `true`를 기록해 검토를 거치세요. 비공개 계약이나 자격증명은 넣지 마세요. 다른 공급자를 승인하려면 수집기와 검증 규칙도 별도 검토해야 합니다.
+3. **소유자 승인 전에는 여기에서 중단합니다.** 로컬 미리보기에서 실측 환율과 출처를 확인하고 Git·Pages 공개 범위 및 CC BY 4.0 표기를 검토하세요. [공개 결정 기록](docs/rates-publication.json)의 출처, 세션, 라이선스, `reuse_basis`, 조회 시작일과 검증한 날짜 범위를 확인하세요. 현재 `approved=false`, `approved_on=null`입니다. 소유자가 공개를 승인한 뒤에만 `approved_on`에 승인일(`YYYY-MM-DD`), `approved`에 `true`를 기록해 검토를 거치세요.
 4. 검토한 `main`에서 별도 `fx-data` 브랜치를 한 번 만드세요. 이 브랜치도 삭제와 강제 푸시를 차단하고 승인된 갱신 작업만 일반 푸시할 수 있도록 관리하세요. **Settings → Environments**에 `fx-rates`와 `github-pages`를 만들고 두 환경 모두 **Deployment branches and tags → Selected branches and tags → Branch → main**만 허용하세요. 첫 배포에는 검토자를 둘 수 있습니다. 검토자를 계속 두면 예약 실행도 승인을 기다립니다. [환경 보호 설정](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 5. **Settings → Secrets and variables → Actions → Variables → New repository variable**에서 `FX_PUBLIC_RATES_ENABLED`만 소문자 `true`로 설정하세요. 이 시점부터 **Git에 실측 자료가 공개될 수 있습니다**. 수동 `refresh`를 실행해 `fx-data`의 변경 경로가 `data/public/rates.json` 하나인지, 출처와 `as_of`가 마지막 발표일인지 확인하세요. 변동이 없으면 커밋과 자동 배포를 생략합니다.
 6. **Settings → Pages → Build and deployment → Source → GitHub Actions**를 선택하세요. 같은 저장소 변수 화면에서 `FX_PAGES_ENABLED`를 `true`로 설정한 뒤 수동 `deploy`를 실행하세요. [공식 Pages 절차](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)에 따라 읽기 전용 빌드가 검증한 `dist/`만 업로드합니다. `github-pages` 환경의 별도 작업만 `pages: write`, `id-token: write`를 받습니다.
 
 ### 첫 배포 확인과 복구
 
-- **첫 확인**은 Actions의 빌드 로그 `Verified as_of`, `fx-data`의 스냅샷, [배포된 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json)의 `as_of`와 마지막 행 날짜, [화면](https://dae-y.github.io/fx-lens/)의 기준일을 대조하는 것입니다. `origin=frankfurter`, `provider=RBA`와 출처를 확인하세요. 데모 표시가 있거나 날짜가 다르면 배포 성공으로 간주하지 마세요.
-- **데이터 경로**는 `published/`에 따로 체크아웃한 `fx-data`의 공개 폴더입니다. [공개 수집기](scripts/public_rates.py)는 승인 후 공급자에서 직접 받아 기존 발표일 5개를 대조하고 환율 파일만 교체합니다. 다른 공개 파일은 건드리지 않습니다. 비공개 수집본을 옮기거나 데모로 대체하지 마세요.
+- **첫 확인**은 Actions의 빌드 로그 `Verified as_of`, `fx-data`의 스냅샷, [배포된 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json)의 `as_of`와 마지막 행 날짜, [화면](https://dae-y.github.io/fx-lens/)의 기준일을 대조하는 것입니다. `origin=bnm`, `provider=BNM`과 출처, 라이선스, 교차환율 설명을 확인하세요. 데모 표시가 있거나 날짜가 다르면 배포 성공으로 간주하지 마세요.
+- **데이터 경로**는 `published/`에 따로 체크아웃한 `fx-data`의 공개 폴더입니다. [공개 수집기](scripts/public_rates.py)는 승인 후 CSV를 다시 받아 기존 전체 이력과 대조하고 달라진 환율 파일만 교체합니다. 이미 확인한 구간에서 발표일이 빠지거나 새로 삽입된 경우, 값 정정·중복·단위 이상, 7일을 초과하는 관측 간격 또는 최신값 지연은 검토할 때까지 차단합니다. 처음 확인하는 평일에 행이 전혀 없으면 휴장 또는 발표 지연 여부를 확인하도록 경고합니다.
+- **단위 검사**는 원본에서 1 AUD·1 USD당 MYR이 각각 1 이상 10 미만, 1원당 MYR이 0.001 이상 0.01 미만인지 확인합니다. 교차환율은 AUD/USD 0.2 이상 2 미만, AUD/KRW 100 이상 5,000 미만, USD/KRW 200 이상 5,000 미만에서 허용합니다. 범위를 벗어나면 원본 단위부터 재검토하세요. 값을 자동 보정하지 않습니다.
 - **동시 실행**은 갱신부터 배포까지 직렬화합니다. 기록 직전과 업로드 직전에 코드와 데이터의 최신 커밋을 대조합니다. [기본 동시 실행 규칙](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)에 따라 대기 중이던 실행이 더 새 요청으로 교체될 수 있습니다. 갱신이 누락되면 최신 `main`에서 수동 `refresh`를 실행하세요. [기본 토큰으로 만든 푸시](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)에 의존하지 않고 같은 실행에서 검증한 커밋을 배포합니다.
 - **공급자 지연·장애·누락**이면 기존 스냅샷과 배포를 유지합니다. 원표와 휴장일을 확인한 뒤 새 `refresh`를 실행하세요. 정정은 자동 수용하지 않습니다. 기존 스냅샷 자체가 손상됐거나 값이 정정됐다면 공식 발표와 대조한 복구본을 `fx-data` 대상 검토 PR로 반영한 뒤 재검증하세요. 쓰기가 거절되면 보호 규칙을 유지하고 승인된 데이터 브랜치 절차나 검토 PR을 이용하세요.
 - **빌드·배포만 실패**했다면 `fx-data`에 최신 검증본이 있는지 확인하고 원인을 해결한 뒤 새 `deploy`를 실행하세요. 이전 실행의 산출물은 재사용하지 않습니다. 승인을 철회할 때는 두 변수를 `false`로 바꾸고 대기·실행 중인 작업도 취소하세요. 기존 사이트와 Git 이력은 별도로 처리해야 합니다.

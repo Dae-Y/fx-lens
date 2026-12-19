@@ -13,7 +13,7 @@ from urllib.parse import urljoin
 from . import key_guard
 from .demo_rates import demo_rates
 from .public_rates import PERTH, PUBLIC, public_rates
-from .rates import RateError, snapshot
+from .rates import RateError, Rates, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = (
@@ -30,6 +30,7 @@ VENDOR = {
     "vendor/ibm-plex-sans-5.3.1/LICENSE": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
 }
 DEMO = "data/demo-rates.json"
+PREVIEW = "data/bnm-preview.json"
 PAGES_BASE = "https://dae-y.github.io/fx-lens/"
 BLOCKED = re.compile(
     rb"sourceMappingURL|data/private/|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
@@ -53,28 +54,38 @@ def regular_file(root: Path, name: str) -> Path:
     return path
 
 
-def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, bytes]:
-    if require_public and demo:
-        raise BuildError("A demo cannot be deployed.")
+def web_assets(root: Path) -> dict[str, bytes]:
     files = {name: regular_file(root, name).read_bytes() for name in (*WEB, *VENDOR)}
     for name, digest in VENDOR.items():
         if hashlib.sha256(files[name]).hexdigest() != digest:
             raise BuildError("Vendor checksum mismatch.")
+    return files
 
+
+def select_mode(files: dict[str, bytes], mode: str) -> None:
+    marker = b'data-snapshot="unavailable"'
+    if files["index.html"].count(marker) != 1:
+        raise BuildError("Missing or ambiguous snapshot mode.")
+    files["index.html"] = files["index.html"].replace(marker, f'data-snapshot="{mode}"'.encode())
+
+
+def bnm_json(rates: Rates) -> bytes:
+    # Only serialise the validated values, never a second read of the source.
+    return (json.dumps(snapshot(rates, "bnm"), allow_nan=False, indent=2) + "\n").encode("utf-8")
+
+
+def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, bytes]:
+    if require_public and demo:
+        raise BuildError("A demo cannot be deployed.")
+    files = web_assets(root)
     mode = "unavailable"
     if demo:
         files[DEMO] = demo_rates()
         mode = "demo"
     elif require_public:
-        rates = public_rates(root, datetime.now(PERTH))
-        # Only serialise the validated values, never a second read of the source.
-        files[PUBLIC] = (json.dumps(snapshot(rates, "frankfurter"), indent=2) + "\n").encode("utf-8")
+        files[PUBLIC] = bnm_json(public_rates(root, datetime.now(PERTH)))
         mode = "public"
-
-    marker = b'data-snapshot="unavailable"'
-    if files["index.html"].count(marker) != 1:
-        raise BuildError("Missing or ambiguous snapshot mode.")
-    files["index.html"] = files["index.html"].replace(marker, f'data-snapshot="{mode}"'.encode())
+    select_mode(files, mode)
     return files
 
 
@@ -118,8 +129,8 @@ def check_paths(files: dict[str, bytes]) -> None:
             if not target.startswith(("./", "../")) or not url.startswith(PAGES_BASE):
                 raise BuildError("Asset leaves the project subpath.")
             asset = url.removeprefix(PAGES_BASE)
-            # The shared loader declares both modes but only requests the selected one.
-            if name == "js/utils/snapshot.js" and asset in {PUBLIC, DEMO} and asset not in files:
+            # The shared loader only requests the selected snapshot.
+            if name == "js/utils/snapshot.js" and asset in {PUBLIC, DEMO, PREVIEW} and asset not in files:
                 continue
             if asset not in files:
                 raise BuildError("Unresolved asset reference.")
@@ -141,29 +152,35 @@ def check(folder: Path, expected: dict[str, bytes]) -> None:
     check_paths(expected)
 
 
+def write_site(output: Path, files: dict[str, bytes], allowed: set[str]) -> None:
+    if not files.keys() <= allowed:
+        raise BuildError("Unexpected site asset.")
+    if output.is_symlink() or output.exists():
+        # Preserve unrelated files rather than deleting an unknown directory.
+        list_files(output, allowed)
+    with TemporaryDirectory(dir=output.parent) as temp:
+        staged = Path(temp) / "site"
+        old = Path(temp) / "old"
+        for name, content in files.items():
+            path = staged / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        check(staged, files)
+        if output.exists():
+            os.replace(output, old)
+        try:
+            os.replace(staged, output)
+        except OSError:
+            if old.exists():
+                os.replace(old, output)
+            raise
+
+
 def build(root: Path, demo: bool, check_only: bool = False, *, require_public: bool = False) -> int:
     output = root / "dist"
     files = assets(root, demo, require_public)
     if not check_only:
-        if output.is_symlink() or output.exists():
-            # Preserve unrelated files rather than deleting an unknown directory.
-            list_files(output, {*WEB, *VENDOR, DEMO, PUBLIC})
-        with TemporaryDirectory(dir=root) as temp:
-            staged = Path(temp) / "site"
-            old = Path(temp) / "old"
-            for name, content in files.items():
-                path = staged / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content)
-            check(staged, files)
-            if output.exists():
-                os.replace(output, old)
-            try:
-                os.replace(staged, output)
-            except OSError:
-                if old.exists():
-                    os.replace(old, output)
-                raise
+        write_site(output, files, {*WEB, *VENDOR, DEMO, PUBLIC})
     check(output, files)
     return len(files)
 

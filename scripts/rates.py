@@ -1,4 +1,4 @@
-"""RBA daily sessions and the version 1 rates snapshot contract."""
+"""Provider-specific sessions and the version 1 rates snapshot contract."""
 
 import json
 import os
@@ -9,6 +9,9 @@ from tempfile import NamedTemporaryFile
 from typing import NamedTuple
 
 SOURCE_URL = "https://www.rba.gov.au/statistics/frequency/exchange-rates.html"
+BNM_SOURCE_URL = "https://data.gov.my/data-catalogue/exchangerates_daily_1200"
+BNM_ATTRIBUTION = "Bank Negara Malaysia via data.gov.my · Daily Exchange Rates (1200)"
+BNM_LICENCE = "https://creativecommons.org/licenses/by/4.0/"
 
 # Weekday gaps in F11.1 and NSW closures in the RBA holiday calendars.
 # Verify the next calendar before extending coverage. Never fill a gap with a price.
@@ -65,6 +68,13 @@ def positive_rate(value: object) -> float:
     return value
 
 
+def validate_bnm_pair(pair: Pair) -> None:
+    # A scaled AUD leg can leave USD/KRW unchanged.
+    cross = positive_rate(pair.aud_krw / pair.aud_usd)
+    if not (0.2 <= pair.aud_usd < 2 and 100 <= pair.aud_krw < 5_000 and 200 <= cross < 5_000):
+        raise RateError("Review BNM cross-rate units.")
+
+
 def _unique_fields(pairs: list[tuple]) -> dict:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -80,17 +90,23 @@ def decode_json(raw: bytes):
 
 
 def snapshot(rates: Rates, origin: str) -> dict:
-    if not rates or origin not in ("fixture", "frankfurter"):
+    if not rates or origin not in ("fixture", "frankfurter", "bnm"):
         raise RateError("Missing observations or unknown snapshot origin.")
     days = sorted(rates)
     years = sorted({day.year for day in days})
-    is_sample = origin == "fixture"
+    if origin == "bnm":
+        provider, url, attribution = "BNM", BNM_SOURCE_URL, BNM_ATTRIBUTION
+    elif origin == "fixture":
+        provider, url, attribution = "synthetic", None, "Synthetic demo data"
+    else:
+        provider, url = "RBA", SOURCE_URL
+        attribution = "Source: RBA " + ", ".join(map(str, years))
     return {
         "schema_version": 1,
-        "provider": "synthetic" if is_sample else "RBA",
-        "source_url": None if is_sample else SOURCE_URL,
+        "provider": provider,
+        "source_url": url,
         "origin": origin,
-        "attribution": "Synthetic demo data" if is_sample else "Source: RBA " + ", ".join(map(str, years)),
+        "attribution": attribution,
         # Persist both bounds so removing a valid leading row cannot silently
         # shorten history when the year list and last date are unchanged.
         "coverage_start": days[0].isoformat(),
@@ -112,8 +128,13 @@ def read_snapshot(path: Path, origin: str, today: date) -> Rates:
             raise RateError("Invalid snapshot row.")
         day = parse_day(row.get("date"))
         rates[day] = Pair(positive_rate(row.get("aud_usd")), positive_rate(row.get("aud_krw")))
+        if origin == "bnm":
+            validate_bnm_pair(rates[day])
     # Reconstruct to check the exact fields, ordering, uniqueness and provenance.
-    if data != snapshot(rates, origin) or list(rates) != sessions(min(rates), max(rates), today):
+    if data != snapshot(rates, origin) or max(rates) > today:
+        raise RateError("Invalid snapshot metadata, order or coverage.")
+    # BNM supplies its own trading dates, independent of NSW closures.
+    if origin != "bnm" and list(rates) != sessions(min(rates), max(rates), today):
         raise RateError("Invalid snapshot metadata, order or coverage.")
     return rates
 

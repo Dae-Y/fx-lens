@@ -48,9 +48,9 @@ jobs:
           python -m pytest -q
           node --test
       - name: Dry run with synthetic sessions
-        run: >-
-          python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json
-          --from 2026-12-17 --to 2026-12-18 --dry-run
+        run: |
+          python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run
+          python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
       - name: Check both distributions and project-relative paths
         run: |
           python -m scripts.build --demo

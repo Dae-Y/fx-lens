@@ -4,6 +4,7 @@ export const copy = {
   ko: {
     language: "언어 선택",
     demo: "예시 데이터",
+    preview: "BNM 로컬 미리보기",
     asOf: (day) => day + " 기준",
     loading: "환율을 불러오는 중입니다.",
     unavailable: "아직 공개된 환율이 없습니다.",
@@ -80,7 +81,7 @@ export const copy = {
     rankMethod: "백분위가 100에 가까울수록 선택한 기간 중 A$1의 원화 가치가 높은 편입니다. 기준일보다 환율이 낮았던 일수에 같은 환율이었던 일수의 절반을 더하고, 기준일을 포함한 전체 관측일 수로 나눠 100을 곱합니다.",
     method: "데이터와 계산 방법",
     demoNote: "이 화면의 환율은 화면을 체험할 수 있도록 만든 가상의 평일 데이터입니다. 실제 환율이나 은행 영업일과 다를 수 있습니다.",
-    publicNote: "발표일이 같은 두 환율을 사용하며, 발표가 없는 날에는 새 값을 만들지 않습니다.",
+    publicNote: "FX Lens는 말레이시아 중앙은행이 현지 시각 정오에 고시한 중간환율로 교차환율을 계산합니다. 같은 날의 1호주 달러당 링깃을 1미국 달러당 링깃과 1원당 링깃으로 각각 나눕니다. 발표가 없는 날은 제외합니다.",
     calculation: "선택한 기간의 시작일에 환율이 없으면 그날보다 앞선 가장 가까운 날짜를 사용합니다. 직전 발표일(1D)은 바로 전 값과 비교합니다.",
     cross: "USD/KRW는 AUD/KRW를 AUD/USD로 나눕니다. 미 달러 대비 원화 등락률은 USD/KRW의 역수로 계산합니다. 원화가 강해지면 A$1로 받는 원화는 줄어듭니다.",
     attribution: "두 환율을 차례로 바꾸는 두 가지 순서에서 각 통화가 더하거나 뺀 금액을 평균합니다(샤플리 방식). 환율 변동을 나눠 본 값으로 경제적 원인을 알 수는 없습니다. 표시할 때 각각 반올림해 합계에 차이가 날 수 있습니다.",
@@ -92,6 +93,7 @@ export const copy = {
   en: {
     language: "Language",
     demo: "Demo data",
+    preview: "BNM local preview",
     asOf: (day) => "As at " + day,
     loading: "Loading rates…",
     unavailable: "No rates have been published yet.",
@@ -168,7 +170,7 @@ export const copy = {
     rankMethod: "Closer to 100 means A$1 is worth more won than usual for this period. We count days with lower rates, add half the days with equal rates, then divide by all observations including the latest and multiply by 100.",
     method: "Data and calculations",
     demoNote: "The demo uses synthetic weekday rates. Both the rates and trading dates may differ from actual market data.",
-    publicNote: "Each pair of rates comes from the same session. Days without a published rate are left out.",
+    publicNote: "FX Lens calculates cross rates from Bank Negara Malaysia’s noon middle rates (Malaysian time). We divide the ringgit value of A$1 by the ringgit values of US$1 and ₩1 from the same session. Days without a published rate are left out.",
     calculation: "If there’s no rate on the start date, we use the most recent rate before it. The 1D view compares the latest two sessions.",
     cross: "USD/KRW is AUD/KRW divided by AUD/USD. We use the inverse of USD/KRW to measure how the won changed against the US dollar. A stronger won means fewer won per A$1.",
     attribution: "We change the two rates in both possible orders and average each currency’s effect in won (the Shapley method). This splits the movement between currencies without identifying an economic cause. Figures are rounded separately for display and may not add up exactly.",

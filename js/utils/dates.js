@@ -15,9 +15,9 @@ export function isDay(value) {
   return Number.isFinite(time) && isoDay(time) === value;
 }
 
-export function sydneyToday(now = new Date()) {
+export function malaysiaToday(now = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Australia/Sydney",
+    timeZone: "Asia/Kuala_Lumpur",
   }).format(now);
 }
 

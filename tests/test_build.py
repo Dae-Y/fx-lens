@@ -1,11 +1,13 @@
+import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from shutil import copyfile
+from unittest.mock import Mock
 from urllib.parse import urljoin
 
 import pytest
 
-from scripts import build
+from scripts import bnm, build, preview_bnm, public_rates
 from scripts.rates import Pair, RateError, decode_json, write_snapshot
 
 BASE = "https://dae-y.github.io/fx-lens/"
@@ -60,6 +62,9 @@ def test_approved_path_still_requires_validated_non_fixture_provenance(site, app
     with pytest.raises(RateError):
         build.build(site, demo=False, require_public=True)
     write_snapshot(path, values, "frankfurter", day)
+    with pytest.raises(RateError):
+        build.build(site, demo=False, require_public=True)
+    write_snapshot(path, values, "bnm", day)
     build.build(site, demo=False)
     assert not (site / "dist/data").exists()
     assert build.build(site, demo=False, require_public=True) == 19
@@ -69,6 +74,100 @@ def test_approved_path_still_requires_validated_non_fixture_provenance(site, app
     assert not (site / "dist" / build.DEMO).exists()
     with pytest.raises(build.BuildError):
         build.build(site, demo=True, require_public=True)
+
+
+@pytest.fixture
+def proposed_site(site, monkeypatch, bnm_csv):
+    # Only synthetic input and a temporary, unapproved decision.
+    path = site / public_rates.DECISION
+    path.parent.mkdir()
+    policy = decode_json((build.ROOT / public_rates.DECISION).read_bytes())
+    policy.update(approved=False, approved_on=None, coverage_start="2026-12-17",
+                  reviewed_through="2026-12-18", session_dates_sha256=bnm.session_digest(
+                      [date(2026, 12, 17), date(2026, 12, 18)]))
+    path.write_text(json.dumps(policy), encoding="utf-8")
+    monkeypatch.delenv("FX_PUBLIC_RATES_ENABLED", raising=False)
+    monkeypatch.setattr(bnm, "fetch", Mock(return_value=bnm_csv))
+    monkeypatch.setattr(build, "ROOT", site)
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 18, 17, 15, tzinfo=bnm.MALAYSIA)
+    monkeypatch.setattr(preview_bnm, "datetime", clock)
+    return site
+
+
+def test_preview_is_explicit_local_and_separate_from_all_other_builds(proposed_site, monkeypatch):
+    root = proposed_site
+    output = root / preview_bnm.OUTPUT
+    for name in ("data/private/rates.json", "published/" + build.PUBLIC, build.PUBLIC,
+                 ".cache/fixtures/demo-rates.json"):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"do-not-publish")
+    build.build(root, demo=True)
+    with pytest.raises(SystemExit):
+        preview_bnm.main([])
+    with pytest.raises(SystemExit):
+        preview_bnm.main(["--live", "--check"])
+    assert preview_bnm.main(["--check"]) == 1
+    assert not output.exists() and not bnm.fetch.called
+    assert preview_bnm.main(["--live"]) == 0
+    assert preview_bnm.main(["--check"]) == 0
+    bnm.fetch.assert_called_once_with()
+    original = (output / build.PREVIEW).stat()
+    assert preview_bnm.main(["--live"]) == 0
+    repeated = (output / build.PREVIEW).stat()
+    assert (repeated.st_ino, repeated.st_mtime_ns) == (original.st_ino, original.st_mtime_ns)
+    allowed = {*build.WEB, *build.VENDOR, build.PREVIEW}
+    assert build.list_files(output, allowed) == allowed
+    assert all(b"do-not-publish" not in (output / name).read_bytes() for name in allowed)
+    assert b'data-snapshot="preview"' in (output / "index.html").read_bytes()
+    data = decode_json((output / build.PREVIEW).read_bytes())
+    assert data["provider"] == "BNM" and data["origin"] == "bnm"
+    assert data["as_of"] == "2026-12-18" and len(data["rows"]) == 2
+    assert build.build(root, demo=True, check_only=True) == 19
+    assert build.build(root, demo=False) == 18
+    assert not (root / "dist/data").exists()
+    assert (root / "published" / build.PUBLIC).read_bytes() == b"do-not-publish"
+    # An enabled repository variable alone still cannot publish the preview.
+    monkeypatch.setenv("FX_PUBLIC_RATES_ENABLED", "true")
+    with pytest.raises(RateError, match="approved source"):
+        build.build(root, demo=False, require_public=True)
+    assert preview_bnm.main(["--check"]) == 0
+
+
+def test_invalid_source_or_web_asset_preserves_last_preview(proposed_site, bnm_csv):
+    root = proposed_site
+    output = root / preview_bnm.OUTPUT
+    assert preview_bnm.main(["--live"]) == 0
+    before = {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
+    bnm.fetch.side_effect = [
+        RateError("Outage"), b"", bnm_csv.replace(b"2.40,", b"2.41,"),
+        bnm_csv.replace(b"0.002750", b"0.2750"), bnm_csv + b"2026-12-17,middle,4,2.4,0.003\n",
+        b"".join(row for row in bnm_csv.splitlines(True) if not row.startswith(b"2026-12-17,")),
+    ]
+    for _ in range(6):
+        assert preview_bnm.main(["--live"]) == 1
+        assert all(path.read_bytes() == raw for path, raw in before.items())
+    bnm.fetch.side_effect = None
+    (root / "js/main.js").write_bytes(b"sk-" + b"X" * 36)
+    assert preview_bnm.main(["--live"]) == 1
+    assert all(path.read_bytes() == raw for path, raw in before.items())
+    assert not (root / "dist").exists()
+
+
+def test_preview_rejects_symlinks_and_extras(proposed_site):
+    root = proposed_site
+    cache = root / ".cache"
+    cache.symlink_to(root / "dist", target_is_directory=True)
+    assert preview_bnm.main(["--live"]) == 1
+    assert not bnm.fetch.called and not (root / "dist").exists()
+    cache.unlink()
+    assert preview_bnm.main(["--live"]) == 0
+    output = root / preview_bnm.OUTPUT
+    (output / build.DEMO).write_bytes(b"extra")
+    assert preview_bnm.main(["--check"]) == 1
+    assert preview_bnm.main(["--live"]) == 1
+    assert (output / build.DEMO).read_bytes() == b"extra"
 
 
 def test_links_and_imports_stay_under_project_subpath(site):
@@ -81,7 +180,7 @@ def test_links_and_imports_stay_under_project_subpath(site):
             url = urljoin(BASE + name, target)
             assert url.startswith(BASE)
             relative = url.removeprefix(BASE)
-            assert (dist / relative).is_file() or relative == build.PUBLIC
+            assert (dist / relative).is_file() or relative in {build.PUBLIC, build.PREVIEW}
     html = (dist / "index.html").read_text("utf-8")
     ids = re.findall(r'\bid="([^"]+)"', html)
     assert len(set(ids)) == len(ids)
@@ -154,7 +253,7 @@ def test_build_rejects_broken_pages_paths(site, name, original, bad):
 def test_public_check_rejects_contamination_and_preserves_last_build(site, approved_checkout):
     first, last = date(2026, 12, 17), date(2026, 12, 18)
     rates = {first: Pair(0.6, 900), last: Pair(0.62, 899)}
-    write_snapshot(approved_checkout, rates, "frankfurter", last)
+    write_snapshot(approved_checkout, rates, "bnm", last)
     for name in ("data/private/rates.json", build.PUBLIC, "published/data/public/brief.json"):
         path = site / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,8 +262,10 @@ def test_public_check_rejects_contamination_and_preserves_last_build(site, appro
     dist = site / "dist"
     verified = (dist / build.PUBLIC).read_bytes()
     assert all(b"private-canary" not in f.read_bytes() for f in dist.rglob("*") if f.is_file())
-    for incomplete in ({first: rates[first]}, {last: rates[last]}):
-        write_snapshot(approved_checkout, incomplete, "frankfurter", last)
+    for incomplete in ({last: rates[last]}, {first: rates[first]}):
+        write_snapshot(approved_checkout, incomplete, "bnm", last)
+        if first in incomplete:
+            build.datetime.now.return_value = build.datetime.now.return_value.replace(day=26)
         with pytest.raises(RateError):
             build.build(site, demo=False, require_public=True)
         assert (dist / build.PUBLIC).read_bytes() == verified
@@ -172,7 +273,8 @@ def test_public_check_rejects_contamination_and_preserves_last_build(site, appro
     with pytest.raises(RateError):
         build.build(site, demo=False, require_public=True)
     assert (dist / build.PUBLIC).read_bytes() == verified
-    write_snapshot(approved_checkout, rates, "frankfurter", last)
+    build.datetime.now.return_value = build.datetime.now.return_value.replace(day=18)
+    write_snapshot(approved_checkout, rates, "bnm", last)
     for extra in (".env", "other.zip", "data/public/brief.json", "js/main.js.map"):
         (dist / extra).write_bytes(b"unexpected")
         with pytest.raises(build.BuildError):

@@ -57,7 +57,7 @@ function render() {
     document.getElementById("message").textContent = text[status];
     return;
   }
-  renderEdition(snapshot, text, fmt);
+  renderEdition(snapshot, text, fmt, mode);
   updatePeriod();
 }
 

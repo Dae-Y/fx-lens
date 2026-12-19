@@ -1,5 +1,101 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 4B 최종 대조와 커밋 전 검사
+
+소유자가 BNM 미리보기 디자인과 계산 표시를 확인했습니다. 실측 자료 공개는 별도이며 아직 승인되지 않았습니다. 기존 화면과 계산 코드는 그대로 유지했습니다.
+
+- 저장소 밖에 보관된 동일한 정오 CSV의 SHA-256을 아래 기록과 대조했습니다. 프로젝트 계산 모듈 없이 Python 표준 라이브러리로 원본 `middle` 행을 다시 읽고 60자리 `Decimal`로 세 교차환율과 두 적용 순서의 변동액을 구했습니다. 2,931일 모두 미리보기와 일치했고 관측일 해시도 같았습니다.
+- 2026-12-18 기준 1M(11월 18일 시작, 23건)과 6M(6월 18일 시작, 128건)의 요청 항목이 모두 반올림 기준값과 일치했습니다. 6M 백분위는 기준일보다 낮은 6건과 같은 1건을 반영했습니다. `node --input-type=module`로 기존 미리보기의 로더와 계산 모듈을 실행해 1M → 6M → 1M의 날짜, 차트 건수, 고저점과 계산값을 대조했습니다. 반올림 전 절대 오차는 10⁻¹² 미만입니다. 실측 환율은 저장소에 기록하지 않았습니다.
+- `tests/dashboard.test.js`에 합성 자료로 `js/main.js`의 버튼 이벤트를 실행하는 검사를 추가했습니다. 차트·표, 등락률, 기여액·방향·비중, 설명, 시나리오, 표본 수·백분위, 시작일 비교와 직접 입력 비교를 확인했습니다.
+- `.venv/bin/python -m pytest -q` 220건, `node --test` 2개 파일, `node --test --test-isolation=none` 34건, `node --check`, `.venv/bin/python -m pip --isolated --no-cache-dir check`, `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml`(1.7.12) 통과. 아래 두 합성 표본 명령도 각 2건 통과했습니다.
+- `.venv/bin/python -m scripts.build` 및 `--check` 18개, `--demo` 및 `--demo --check` 19개, `.venv/bin/python -m scripts.preview_bnm --check` 19개 통과. 기존 CSV로 임시 디렉터리에서 다시 만든 실측 미리보기도 19개 모두 바이트 단위로 일치했습니다. 일반·데모·미리보기 허용 목록과 출력 검사를 통과했습니다. `.venv/bin/python -m scripts.public_rates --check-approval`와 `.venv/bin/python -m scripts.build --require-public --check`는 예상대로 종료 코드 1로 차단됐습니다.
+- 작업 트리 22개 파일을 검토하고 `git diff --check`, 무시 규칙과 추적 파일, 인덱스·이력 검사를 확인했습니다. 신규 실시간 조회, 브라우저 검사, 원격 변경과 배포는 하지 않았습니다. 다음 작업은 4B 로컬 커밋 후 4C 최초 배포 준비 점검입니다.
+
+## 2026-12-19 (퍼스) · 4B BNM 이력 검증과 로컬 미리보기 완료, 공개 미승인
+
+### 실측 검증
+
+[공식 카탈로그](https://data.gov.my/data-catalogue/exchangerates_daily_1200)의 [정오 CSV](https://storage.data.gov.my/finsector/exr/daily_1200.csv)를 인증 없이 조회했습니다. `.venv/bin/python -m scripts.bnm --live --from 2015-01-01 --to 2026-12-18`과 별도 CSV 집계 결과가 모두 요청 기준과 일치했습니다.
+
+| 양 끝을 포함한 기준 구간 | 확인 결과 |
+| --- | --- |
+| 조회 기간 | 2015-01-01~2026-12-18 |
+| 실제 첫 관측일과 마지막 관측일 | 2015-01-02~2026-12-18 |
+| 원본과 고유 중간환율 | 8,793행 중 `middle` 2,931건. 매수·매도도 각각 2,931행 |
+| 누락, 중복, 최장 간격 | 중간환율 누락 0건, 중복 0건, 최장 6일. 주말 관측 0건 |
+| 마지막 관측값 | AUD/USD·USD/KRW는 소수점 6자리, AUD/KRW는 2자리에서 요청값과 모두 일치. 실측 환율값은 추적 파일에 기록하지 않음 |
+| 원본과 미리보기 대조 | 전 기간 50자리 `Decimal`로 독립 계산. 두 AUD 환율은 v1 숫자로 변환 후 전부 일치하고 USD/KRW의 절대 오차는 10⁻¹²원 미만 |
+| 실제 데이터의 기간별 분석 | Python과 Node.js에서 8개 기간의 분석·백분위 일치. 한·영 차트 옵션의 관측 수 일치. `ALL` 2,931건, `5Y` 1,226건 |
+
+- [공개 결정 기록](rates-publication.json)은 조회 시작일을 `2015-01-01`로 제안합니다. 실제 첫 관측일과 구분해 휴장일에 조회를 시작할 수 있습니다. 검증한 구간의 관측일만 해시로 기록해 날짜 누락·치환을 탐지하고 이후 날짜와 이전 이력 확장을 허용합니다. 고정된 과거 행 수로 갱신을 제한하지 않습니다. `approved=false`, `approved_on=null`을 유지했습니다.
+- `scripts/bnm.py`, `scripts/rates.py`, `scripts/public_rates.py`가 원본 단위, 고유한 날짜·유형, 중간환율의 세 통화, 과거 관측일과 값, 관측 간격과 최신성을 확인합니다. NSW 달력은 BNM 수집에 쓰지 않습니다. 2023년 이후 NSW 휴장일과 겹친 BNM 관측 31건을 유지했습니다.
+- `scripts/preview_bnm.py`는 허용된 웹 파일과 검증된 실측 JSON만 별도 경로에 만듭니다. `scripts/build.py`의 파일 검사와 교체 절차를 재사용합니다. 기존 한·영 대시보드에 BNM·기준일·미리보기 표시를 연결했습니다. [BNM 표](https://data.bnm.gov.my/dashboards/exchange-rates)의 100원과 CSV의 1원 단위를 대조하고, 출처·원본 링크, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 링크와 FX Lens 계산 설명을 확인했습니다.
+
+### 로컬 미리보기와 최종 검사
+
+```bash
+.venv/bin/python -m scripts.preview_bnm --live &&
+.venv/bin/python -m http.server 8002 --bind 127.0.0.1 --directory .cache/bnm-preview/dist
+```
+
+[로컬 8002](http://127.0.0.1:8002/)에서 Python HTTP 클라이언트로 루트와 파일 19개의 200 응답 및 내용을 대조했습니다. 저장소·상위 경로·비공개·데모·공개 환율 등 7개 요청은 404였습니다. 확인 후 서버를 종료했습니다. 미리보기 파일은 무시 경로에 남겼습니다. 기존 파일로 다시 열 때는 첫 줄에서 `--live`를 `--check`로 바꾸세요.
+
+| 명령 또는 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pytest -q`, `.venv/bin/python -m pytest -q tests/test_workflows.py` | 오프라인 220건 통과. 이 중 워크플로 14건 별도 통과 |
+| `node --test`, `node --test --test-isolation=none`, `node --check` | 2개 파일, 33건 통과. JS 소스 및 테스트 구문 이상 없음 |
+| `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml` | 임시 경로의 1.7.12 통과. 기존 배포 아카이브 해시와 실행 파일 일치 확인 |
+| `.venv/bin/python -m pip --isolated --no-cache-dir check`, `importlib.metadata` | 의존성 충돌 없음, 고정 6개 버전 일치 |
+| `.venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18`, `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run` | 합성 표본 각 2개 관측일, 실측 연결 없음 |
+| `.venv/bin/python -m scripts.build`, `.venv/bin/python -m scripts.build --check`, `.venv/bin/python -m scripts.build --demo`, `.venv/bin/python -m scripts.build --demo --check` | 일반 18개, 데모 19개 통과. 일반 빌드에는 환율 없음. 루트의 마지막 `dist/`는 데모 |
+| `.venv/bin/python -m scripts.preview_bnm --live`, `.venv/bin/python -m scripts.preview_bnm --check` | 별도 19개 파일 통과. 유일한 환율 파일은 `data/bnm-preview.json`이며 같은 실측 자료로 재실행 후 inode와 수정 시각 유지 |
+| `.venv/bin/python -m scripts.public_rates --check-approval`, `.venv/bin/python -m scripts.build --require-public --check` | 모두 의도대로 종료 코드 1로 차단. 승인 성공 경로는 임시 합성 표본으로만 검사 |
+| `git diff --check`, `git diff --cached --check`, `git diff --cached --name-only`, `git ls-files -ci --exclude-standard`, `git check-ignore -v --no-index` | 공백 오류, 스테이징 파일, 무시 대상 추적 파일 없음. 미리보기와 비공개 경로 제외 확인 |
+| `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history`, 작업 파일과 출력 별도 검사 | 인덱스·이력 통과. 작업 파일 22개의 이름·자격증명 패턴·공백·기준 환율값 점검 통과. 배포 전용 검사에서 문서의 경로 예시와 합성 차단 테스트를 구분하고 실제 빌드 3종을 각각 검사 |
+
+### 남은 확인
+
+- 새 평일의 행이 처음부터 전부 없으면 CSV만으로 현지 휴장과 누락을 구분할 수 없습니다. 이때는 경고하고 보간하지 않습니다. 이미 검증한 날짜 누락·정정과 7일 초과 공백·지연은 차단하고 직전 검증본을 유지합니다.
+- 다음 작업은 소유자의 로컬 화면 검토와 BNM 파생 자료 공개 범위 승인입니다. 이후 [운영 절차](../README.md#github-actions와-pages)에 따라 보호된 브랜치·환경, 수동 드라이런, 최초 갱신과 Pages 배포를 확인합니다. RBA 재배포 권한은 별도 미확인 상태입니다.
+- 4B 스테이징·커밋, 원격 변경, GitHub 실행·설정 변경, 운영 활성화, 배포, 개인 설정 접근, 모델 호출 및 브라우저 검사는 하지 않았습니다.
+
+## 2026-12-19 (퍼스) · 4B 초기 조사 기록
+
+### 4단계 로컬 커밋
+
+아래 재검토를 마친 14개 파일만 `b6aa9dba8049e215ada22ff4cb62839f206bad3c` (`feat: add gated exchange rate refresh and GitHub Pages workflows`)로 커밋했습니다. 스테이징 후 `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`와 `python3 scripts/key_guard.py history`를 다시 확인했고 커밋 후 검사도 통과했습니다. 기존 ZIP은 미추적 상태로 유지했습니다. 푸시하지 않았습니다.
+
+### 4B 구현과 검증 범위
+
+초기에는 [공식 카탈로그](https://data.gov.my/data-catalogue/exchangerates_daily_1200)가 안내하는 2003년 이후 구간과 [원본 CSV](https://storage.data.gov.my/finsector/exr/daily_1200.csv)에서 세 통화가 모두 있는 구간을 따로 검사했습니다. 이후 소유자가 지정한 기준 구간의 검증 결과는 위에 기록했습니다.
+
+- `scripts/bnm.py`는 말레이시아 현지 12시 `middle`의 동일 행에서 외화 1단위당 링깃 값을 읽습니다. AUD 열을 USD 및 KRW 열로 나누고, USD/KRW를 USD 열과 KRW 열의 비율에 대조합니다. [BNM 화면](https://data.bnm.gov.my/dashboards/exchange-rates)의 100원 단위와 CSV의 1원 단위를 확인했습니다.
+- `scripts/rates.py`, `scripts/public_rates.py`, `scripts/build.py` 및 클라이언트의 공개 경로는 BNM 출처만 허용합니다. 기존 비공개 RBA 수집, 합성 데모, 계산과 화면 배치는 유지했습니다. 공개 자료에만 출처와 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 링크, 한·영 계산 설명을 표시합니다.
+- 초기 구현에서는 기존 이력과 비교해 과거 발표일 누락·정정이나 검증 실패 시 기존 파일을 보존하고, 관측 간격·최신값 지연과 USD/KRW 단위를 검사했습니다. 이후 검증 범위와 단위 검사 기준을 위와 같이 보완했습니다. 읽기 전용 CI에는 합성 CSV 검증만 추가했습니다.
+
+### BNM 실측 자료 대조
+
+공식 CSV의 익명 HTTPS 요청은 HTTP 200으로 응답했습니다. 저장소 밖 임시 파일로 받은 3,904,967바이트의 SHA-256은 `5b0bc3481753a03e2267e121e3b90dbc25a66bb4f7394af7c68c648280a9aab5`입니다. 실측 스냅샷, 원본 및 실측 환율값을 저장소나 `dist/`에 넣지 않았습니다.
+
+| 검사 | 결과 |
+| --- | --- |
+| 전체 원본 | 1997-01-02~2026-12-18, 29열, 18,984행. 중간 7,384행, 매수·매도 각 5,800행. 날짜와 유형 조합 중복 0건 |
+| 결측 | 1997년 중간환율 244행에 AUD와 KRW가 없습니다. 해당 날짜에 값을 생성하지 않았습니다. |
+| `.venv/bin/python -m scripts.bnm --live --from 2003-01-01 --to 2026-12-18` | 실제 2003-01-02~2026-12-18, 5,895일. 주말 0일 |
+| 같은 CSV를 `bnm.normalise`로 1998-01-01부터 2026-12-18까지 검사 | 실제 1998-01-02~2026-12-18, 7,140일. 2002년의 토요일 관측 4일 포함 |
+| 두 구간의 전체 행 검증 | 날짜 오름차순, 결측·중복·비양수·비유한 값 0건, 최장 관측 간격 7일. 메모리에서 `check_history` 통과 |
+| 50자리 Decimal 대조와 인접 관측일 기여액 합 검증 | AUD/USD·AUD/KRW는 부동소수점 변환 후 일치. USD/KRW와 기여액 합의 최대 절대 오차는 각각 2.3×10⁻¹³원 미만 |
+| 실측 7,140행을 메모리에서 Node.js로 전달 | 공개 스냅샷 형식 검사 통과, 8개 기간 모두 Python과 JS의 분석값 일치 |
+
+### 4B 오프라인 검사와 다음 작업
+
+- `.venv/bin/python -m pytest -q` 204건, `node --test` 2개 파일, `node --test --test-isolation=none` 31건, `node --check` 통과. 고정 의존성 검사와 `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml`(1.7.12)도 통과했습니다.
+- `.venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18` 및 아래 RBA 합성 표본 드라이런 각 2행 통과. `.venv/bin/python -m scripts.build`와 `--check` 일반 18개, `--demo`와 `--demo --check` 데모 19개 파일 통과. 마지막 로컬 빌드는 데모입니다.
+- `.venv/bin/python -m scripts.public_rates --check-approval`와 `.venv/bin/python -m scripts.build --require-public --check`는 의도대로 차단됐습니다. 승인 후 저장·배포용 빌드 성공 경로는 임시 디렉터리의 합성 자료로만 확인했습니다.
+- `git diff --check` 및 위 인덱스·이력 검사를 통과했습니다. 스테이징된 파일은 없으며 미커밋 변경 20개 파일도 별도로 파일명·자격증명 패턴·공백 검사를 통과했습니다.
+- 당시 RBA 및 WM/Reuters의 재배포 권한은 미확인 상태였습니다.
+- 4B 변경은 스테이징·커밋하지 않았습니다. GitHub 실행, 설정 변경, 푸시, 배포, 개인 설정 접근, 모델 호출, 브라우저 검사는 하지 않았습니다.
+
 ## 2026-12-19 (퍼스) · 4단계 커밋 전 재검토
 
 4단계 변경 14개 파일을 검토했습니다. JSON의 따옴표로 감싼 자격증명 필드도 빌드 검사에서 차단하도록 수정하고 합성 문자열 회귀 테스트 2건을 추가했습니다. 저장·업로드 직전에는 원격 브랜치와 로컬 커밋 조회의 성공 여부를 각각 확인합니다. 두 조회가 함께 실패해 빈 문자열끼리 일치하는 경우도 차단했습니다.

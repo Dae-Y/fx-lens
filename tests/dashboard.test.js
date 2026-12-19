@@ -11,7 +11,7 @@ import { chooseLanguage, copy, formatters } from "../js/i18n/index.js";
 import { chartOptions } from "../js/renderers/chart.js";
 import { renderAmount, renderSimulator } from "../js/renderers/calculators.js";
 import { renderEdition, renderPeriod } from "../js/renderers/dashboard.js";
-import { DAY, monthsBefore, previousWeek, sydneyToday, timestamp } from "../js/utils/dates.js";
+import { DAY, malaysiaToday, monthsBefore, previousWeek, timestamp } from "../js/utils/dates.js";
 import { isStale, loadSnapshot, validateSnapshot } from "../js/utils/snapshot.js";
 
 // Exercise the same Python output as the offline CLI, without a pre-existing cache.
@@ -19,16 +19,19 @@ const { stdout } = await promisify(execFile)("python3", ["-c", `
 import json
 from datetime import date
 from pathlib import Path
+from scripts import bnm
 from scripts.demo_rates import demo_rates
 from scripts.frankfurter import normalise
 from scripts.rates import snapshot
 raw = Path("tests/fixtures/frankfurter-rba.json").read_bytes()
 data = normalise(raw, [date(2026, 12, 17), date(2026, 12, 18)])
-print(json.dumps([snapshot(data, "fixture"), json.loads(demo_rates())]))
+last = date(2026, 12, 18)
+middle = bnm.normalise(Path("tests/fixtures/bnm-1200.csv").read_bytes(), date(2026, 12, 17), last, last)
+print(json.dumps([snapshot(data, "fixture"), json.loads(demo_rates()), snapshot(middle, "bnm")]))
 `], { cwd: new URL("../", import.meta.url) });
-const [sample, demo] = JSON.parse(stdout);
+const [sample, demo, publicShape] = JSON.parse(stdout);
 
-const publicShape = {
+const privateShape = {
   ...sample, origin: "frankfurter", provider: "RBA", attribution: "Source: RBA 2026",
   source_url: "https://www.rba.gov.au/statistics/frequency/exchange-rates.html",
 };
@@ -52,7 +55,7 @@ function textFields(t) {
   globalThis.document = {
     getElementById: (id) => fields[id],
     querySelectorAll: (selector) => selector === ".quick button" ? fields.quick : [],
-    createElement: () => ({ append(...cells) { this.cells = cells.map((c) => c.textContent); } }),
+    createElement: () => ({ cells: [], append(...cells) { this.cells.push(...cells.map((c) => c.textContent)); } }),
   };
   t.after(() => { delete globalThis.document; });
   return fields;
@@ -121,8 +124,78 @@ test("invalid dates, prices, order, coverage and extra fields are rejected", () 
   }
 });
 
+test("public data uses the BNM session and refuses private or substituted sources", async (t) => {
+  const fields = textFields(t);
+  const data = await loadSnapshot("public", async (url) => {
+    assert.equal(url.href, new URL("../data/public/rates.json", import.meta.url).href);
+    return { ok: true, json: () => publicShape };
+  });
+  assert.equal(data.rows[0].aud_krw, 800);
+  for (const bad of [privateShape, { ...data, source_url: "https://example.org/" },
+    { ...data, rows: data.rows.map((row) => ({ ...row, aud_krw: row.aud_krw / 100 })) },
+    { ...data, attribution: "other" }, { ...data, origin: "fixture" }]) {
+    assert.throws(() => validateSnapshot(bad, "public", "2026-12-18"));
+  }
+  for (const lang of ["ko", "en"]) {
+    renderEdition(data, copy[lang], formatters(lang));
+    assert.equal(fields["as-of"].textContent, "BNM · " + copy[lang].asOf(formatters(lang).date(data.as_of)));
+    assert.equal(fields.source.href, "https://data.gov.my/data-catalogue/exchangerates_daily_1200");
+    assert.equal(fields.source.textContent, data.attribution);
+    assert.equal(fields.licence.href, "https://creativecommons.org/licenses/by/4.0/");
+    assert.equal(fields.licence.hidden, false);
+    assert.equal(fields.provenance.textContent, copy[lang].publicNote);
+    renderEdition(sample, copy[lang], formatters(lang));
+    assert.equal(fields.licence.hidden, true);
+    assert.equal(fields.source.hidden, true);
+  }
+});
+
+test("the BNM preview is loopback-only and never falls back to private or demo data", async (t) => {
+  const fields = textFields(t);
+  globalThis.location = { hostname: "dae-y.github.io" };
+  t.after(() => { delete globalThis.location; });
+  await assert.rejects(loadSnapshot("preview", assert.fail), /Invalid rates/);
+  globalThis.location.hostname = "127.0.0.1";
+  const data = await loadSnapshot("preview", async (url, options) => {
+    assert.equal(url.href, new URL("../data/bnm-preview.json", import.meta.url).href);
+    assert.deepEqual(options, { mode: "same-origin", credentials: "omit", redirect: "error" });
+    return { ok: true, json: () => publicShape };
+  });
+  for (const bad of [demo, privateShape, { ...data, attribution: "other" },
+    { ...data, rows: data.rows.map((row) => ({ ...row, aud_usd: 60, aud_krw: 80_000 })) }]) {
+    await assert.rejects(loadSnapshot("preview", () => ({ ok: true, json: () => bad })));
+  }
+  for (const lang of ["ko", "en"]) {
+    const fmt = formatters(lang);
+    renderEdition(data, copy[lang], fmt, "preview");
+    assert.match(fields["as-of"].textContent, /^BNM /);
+    assert.ok(fields["as-of"].textContent.includes(fmt.date(data.as_of)));
+    assert.equal(fields["as-of"].dateTime, data.as_of);
+    assert.equal(fields.licence.hidden, false);
+    assert.equal(fields.source.href, data.source_url);
+  }
+});
+
+test("ALL and its chart include every BNM session when history is extended", () => {
+  const rows = [];
+  for (let time = timestamp("2014-12-29"); time <= timestamp("2026-12-18"); time += 3 * DAY) {
+    rows.push({ date: new Date(time).toISOString().slice(0, 10), aud_usd: 0.6, aud_krw: 800 + rows.length / 100 });
+  }
+  for (const history of [rows.slice(2), rows]) {
+    const input = { ...publicShape, coverage_start: history[0].date, as_of: history.at(-1).date, rows: history };
+    const snapshot = validateSnapshot(input, "public", input.as_of);
+    const all = periodFor(snapshot.rows, "ALL");
+    assert.ok(all.rows.length > periodFor(snapshot.rows, "5Y").rows.length);
+    assert.deepEqual(all.rows, history);
+    assert.equal(all.first.date, input.coverage_start);
+    assert.equal(all.last.date, input.as_of);
+    assert.equal(chartOptions(all.rows, formatters("ko"), 710).series[0].data.length, history.length);
+  }
+});
+
 test("session dates and stale warnings are independent of visitor time and demo age", () => {
-  assert.equal(sydneyToday(new Date("2026-12-17T13:05:00Z")), "2026-12-18");
+  assert.equal(malaysiaToday(new Date("2026-12-17T13:05:00Z")), "2026-12-17");
+  assert.equal(malaysiaToday(new Date("2026-12-17T16:00:00Z")), "2026-12-18");
   assert.equal(isStale(sample, "2027-01-01"), false);
   assert.equal(isStale(publicShape, "2026-12-25"), false);
   assert.equal(isStale(publicShape, "2026-12-26"), true);
@@ -250,6 +323,90 @@ test("each range refreshes quotes, contributions, historical amounts, period and
       }
     }
   }
+});
+
+test("the range buttons switch 1M → 6M → 1M without retaining the previous window", async (t) => {
+  // Synthetic quotes switch from opposing effects to two negative contributions.
+  const quotes = {
+    "2026-06-18": [0.70, 1120], "2026-11-18": [0.65, 910], "2026-12-18": [0.60, 900],
+  };
+  const rows = demo.rows.filter((row) => row.date >= "2026-06-17").map(({ date }, i) => {
+    const [aud_usd, aud_krw] = quotes[date] ?? [0.60, 850 + i];
+    return { date, aud_usd, aud_krw };
+  });
+  const data = { ...publicShape, coverage_start: rows[0].date, rows };
+  const fields = textFields(t);
+  const buttons = [];
+  const events = { addEventListener(type, fn) { this[type] = fn; } };
+  for (const field of [...Object.values(fields), ...fields.quick]) Object.assign(field, events);
+  document.documentElement = { dataset: { snapshot: "public" } };
+  const create = document.createElement;
+  document.createElement = () => ({ ...create(), ...events, setAttribute: fields.plot.setAttribute });
+  document.createDocumentFragment = () => ({ rows: [], append(row) { this.rows.push(row.cells); } });
+  fields.ranges.append = (button) => buttons.push(button);
+  fields.ranges.querySelectorAll = () => buttons;
+  fields.toggle.querySelector = () => ({});
+  fields["chart-icon"].toggleAttribute = fields["table-icon"].toggleAttribute = () => {};
+  fields.chart.clientWidth = 710;
+  const settings = new Map([["fx-lens.language", "ko"]]);
+  for (const [name, value] of Object.entries({
+    localStorage: { getItem: (key) => settings.get(key), setItem: (k, v) => settings.set(k, v) },
+    ResizeObserver: class { observe() {} },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+  }
+  const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: () => data }));
+  let points;
+  t.mock.method(globalThis.echarts, "init", () => ({
+    resize() {}, setOption(option) { points = option.series[0].data; },
+  }));
+  await import("../js/main.js");
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const fmt = formatters("ko");
+  const value = (id) => fields[id].textContent;
+  const click = (range) => buttons.find((button) => button.value === range).click();
+  for (const [index, range] of ["1M", "6M", "1M"].entries()) {
+    if (index) click(range);
+    const six = range === "6M";
+    const window = rows.filter((row) => row.date >= (six ? "2026-06-18" : "2026-11-18"));
+    const first = window[0];
+    const rates = window.map((row) => row.aud_krw);
+    const rank = 100 * rates.reduce((n, r) => n + (r < 900 ? 1 : r === 900 ? 0.5 : 0), 0) / rates.length;
+    assert.deepEqual(buttons.filter((b) => b["aria-pressed"] === "true").map((b) => b.value), [range]);
+    assert.equal(settings.get("fx-lens.range") ?? "1M", range);
+    assert.deepEqual(points, window.map((row) => [timestamp(row.date), row.aud_krw]));
+    assert.equal(fields.plot["aria-valuemax"], String(window.length));
+    assert.equal(value("spot"), "900.00");
+    assert.equal(value("since"), copy.ko.since(fmt.date(first.date)));
+    assert.equal(value("change"), six ? "하락 −220.00원 (−19.64%)" : "하락 −10.00원 (−1.10%)");
+    assert.equal(value("low"), fmt.won(Math.min(...rates)));
+    assert.equal(value("high"), fmt.won(Math.max(...rates)));
+    assert.equal(value("aud-return"), six ? "−14.29%" : "−7.69%");
+    assert.equal(value("krw-return"), six ? "+6.67%" : "−6.67%");
+    assert.equal(value("aud-effect"), six ? "−155.00원" : "−72.50원");
+    assert.equal(value("krw-effect"), six ? "−65.00원" : "+62.50원");
+    assert.equal(fields["krw-bar"].dataset.direction, six ? "down" : "up");
+    assert.equal(value("explanation"), copy.ko.explanations[six ? "bothLower" : "audWeakness"]);
+    assert.equal(fields.shares.hidden, !six);
+    assert.equal(value("shares"), six ? copy.ko.shares("70.5%", "29.5%") : "");
+    assert.equal(value("single-factors"), copy.ko.factors(fmt.won(six ? 960 : 840), fmt.won(six ? 1050 : 975)));
+    assert.equal(value("rank"), copy.ko.rank(fmt.decimal(rank)));
+    assert.equal(value("window"), copy.ko.window(fmt.date(first.date) + " → " + fmt.date(data.as_of), fmt.integer(window.length)));
+    assert.equal(value("comparison"), fmt.won(first.aud_krw * 1000, 0));
+    assert.equal(value("difference"), six ? "−220,000원" : "−10,000원");
+    assert.equal(value("implied"), "900.00원");
+  }
+  fields.toggle.click();
+  fields["custom-mode"].checked = true;
+  click("6M");
+  const table = fields.daily.rows[0].rows;
+  assert.equal(table.length, rows.length - 1);
+  assert.equal(table.at(-1)[0], fmt.date("2026-06-18"));
+  assert.equal(value("difference"), "−30,000원");
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("opposite effects share a scale and a stronger won lowers the AUD/KRW quote", (t) => {

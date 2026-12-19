@@ -18,14 +18,18 @@ export function renderLanguage(language, text, fmt, demo) {
   document.title = (demo ? text.demo + " · " : "") + "AUD/KRW · FX Lens";
 }
 
-export function renderEdition(snapshot, text, fmt) {
+export function renderEdition(snapshot, text, fmt, mode) {
+  const demo = snapshot.origin === "fixture";
   const day = byId("as-of");
   day.hidden = false;
   day.dateTime = snapshot.as_of;
-  day.textContent = text.asOf(fmt.date(snapshot.as_of));
+  const label = mode === "preview" ? text.preview : "BNM";
+  day.textContent = (demo ? "" : label + " · ") + text.asOf(fmt.date(snapshot.as_of));
   byId("stale").hidden = !isStale(snapshot);
-  const demo = snapshot.origin === "fixture";
   byId("provenance").textContent = demo ? text.demoNote : text.publicNote;
+  const licence = byId("licence");
+  licence.hidden = demo;
+  if (!demo) licence.href = "https://creativecommons.org/licenses/by/4.0/";
   const source = byId("source");
   source.hidden = !snapshot.source_url;
   if (snapshot.source_url) {

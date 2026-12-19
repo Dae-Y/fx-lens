@@ -1,8 +1,14 @@
 {
-  "provider": "RBA",
-  "origin": "frankfurter",
-  "source_url": "https://www.rba.gov.au/statistics/frequency/exchange-rates.html",
+  "provider": "BNM",
+  "origin": "bnm",
+  "source_url": "https://data.gov.my/data-catalogue/exchangerates_daily_1200",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "session": "1200",
+  "rate_type": "middle",
+  "coverage_start": "2015-01-01",
+  "reviewed_through": "2026-12-18",
+  "session_dates_sha256": "7b13ffa34a4486856f495645aebf6d04c244983ab12ba03c8eba4cfd818d10ae",
   "approved": false,
   "approved_on": null,
-  "reuse_basis": null
+  "reuse_basis": "The data.gov.my catalogue lists CC BY 4.0. Credit Bank Negara Malaysia, link the source and licence, and identify FX Lens cross-rate calculations."
 }

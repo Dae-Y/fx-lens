@@ -62,6 +62,7 @@ def test_ci_is_read_only_and_checks_the_two_distributions():
                  "python -m scripts.build --demo --check"):
         assert line in script.splitlines()
     assert "--fixture tests/fixtures/frankfurter-rba.json" in script and "--dry-run" in script
+    assert "python -m scripts.bnm --fixture" in script
     assert 'test "$GITHUB_BASE_REF" = fx-data' in script
     assert 'test "$tracked" = data/public/rates.json' in script
     assert 'test ! -L data/public/rates.json' in script
@@ -177,6 +178,9 @@ def test_route_matrix(event, mode, write, publish):
 
 
 def test_publication_gates_fail_closed():
+    for workflow_data in (CI, REFRESH):
+        assert "preview_bnm" not in str(workflow_data)
+        assert "bnm-preview" not in str(workflow_data)
     schedule = context("schedule")
     assert not gate("refresh", schedule | {"github.event.schedule": WEEKLY})
     assert gate("verify", context("workflow_dispatch", "dry-run"))
