@@ -35,7 +35,7 @@ def test_offline_demo_is_reproducible_and_complete(site):
     assert b'data-snapshot="demo"' in (dist / "index.html").read_bytes()
     build.build(site, demo=True)
     assert before == (dist / build.DEMO).read_bytes()
-    assert build.build(site, demo=True, check_only=True) == 17
+    assert build.build(site, demo=True, check_only=True) == 19
 
 
 def test_production_excludes_legacy_data_and_removes_prior_demo(site):
@@ -48,7 +48,7 @@ def test_production_excludes_legacy_data_and_removes_prior_demo(site):
     dist = site / "dist"
     assert not (dist / "data").exists()
     assert b'data-snapshot="unavailable"' in (dist / "index.html").read_bytes()
-    assert build.build(site, demo=False, check_only=True) == 16
+    assert build.build(site, demo=False, check_only=True) == 18
     assert all(b"unapproved" not in (dist / name).read_bytes() for name in (*build.WEB, *build.VENDOR))
 
 

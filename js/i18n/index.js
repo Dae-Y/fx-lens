@@ -26,24 +26,68 @@ export const copy = {
     chartHint: "좌우 방향키로 날짜별 환율을 확인하세요. Home과 End로 처음과 끝으로 이동합니다.",
     low: "기간 최저",
     high: "기간 최고",
-    pairs: "미국 달러 기준 환율",
+    pairs: "환율 변동 분석",
+    period: (start, end) => `${start}부터 ${end}까지`,
+    currency: "통화",
+    vsUsd: "미 달러 대비",
+    perDollar: "A$1당 기여도",
+    aud: "호주 달러",
+    krw: "원화",
+    explanations: {
+      flat: "두 통화 모두 미 달러 대비 변동이 없었습니다.",
+      audUp: "호주 달러만 강해져 A$1의 원화 가치가 올랐습니다.",
+      audDown: "호주 달러만 약해져 A$1의 원화 가치가 내렸습니다.",
+      wonUp: "원화만 강해져 A$1로 받는 원화가 줄었습니다.",
+      wonDown: "원화만 약해져 A$1로 받는 원화가 늘었습니다.",
+      bothLift: "호주 달러 강세와 원화 약세가 모두 환율을 끌어올렸습니다.",
+      bothLower: "호주 달러 약세와 원화 강세가 모두 환율을 끌어내렸습니다.",
+      audStrength: "두 통화 모두 강세였지만 호주 달러가 더 많이 올라 환율이 상승했습니다.",
+      wonStrength: "두 통화 모두 강세였지만 원화가 더 많이 올라 환율이 하락했습니다.",
+      audWeakness: "두 통화 모두 약세였지만 호주 달러가 더 많이 내려 환율이 하락했습니다.",
+      wonWeakness: "두 통화 모두 약세였지만 원화가 더 많이 내려 환율이 상승했습니다.",
+      offset: "두 통화의 움직임이 서로 상쇄돼 환율은 그대로입니다.",
+      nearOffset: "두 통화의 움직임이 거의 상쇄돼 환율 변동은 0.01원 미만입니다.",
+      small: "두 통화의 움직임을 합쳐도 환율 변동은 0.01원 미만입니다.",
+    },
     audUsd: "A$1당 미국 달러",
     usdKrw: "US$1당 원화",
-    previous: "비교일",
+    previous: "시작일",
     amount: "호주 달러 금액",
+    quick: "호주 달러 금액 선택",
+    basis: "비교 기준",
+    startRate: (day, rate) => `시작일 ${day} (${rate})`,
+    custom: "직접 입력",
+    reference: "A$1당 비교 환율",
     converted: "기준일 환산액",
-    comparison: "비교일 환산액",
+    comparison: "시작일 환산액",
+    customValue: "입력 환율 환산액",
     difference: "차이",
     invalid: "0보다 크고 10억 이하인 금액을 소수 둘째 자리까지 입력하세요.",
+    invalidReference: "비교 환율은 0보다 크고 1,000,000원 이하인 숫자로 소수 여덟째 자리까지 입력하세요.",
     fees: "환전 수수료와 마진은 제외한 금액입니다.",
-    weekly: "주간 소식",
-    emptyNews: "등록된 소식이 없습니다.",
+    simulator: "목표 환율 계산기",
+    conditional: "두 환율을 곱해 A$1의 원화 가치를 계산합니다. 입력값을 바꿔 보는 가정이며 전망이 아닙니다.",
+    implied: "가정한 A$1의 가치",
+    reset: "기준일 환율로 초기화",
+    invalidSimulation: "두 환율 모두 0보다 크고 1,000,000 이하인 숫자로 소수 여덟째 자리까지 입력하세요.",
+    targetHint: "입력한 환율 중 하나를 고정할 때 목표에 필요한 다른 환율",
+    target: "목표 환율",
+    holdKrw: "USD/KRW 고정",
+    holdAud: "AUD/USD 고정",
+    history: "선택 기간 내 환율 위치",
+    rank: (value) => `백분위 ${value}`,
+    window: (dates, count) => `${dates} · 관측일 ${count}일`,
+    rankMethod: "백분위가 100에 가까울수록 선택한 기간 중 A$1의 원화 가치가 높은 편입니다. 기준일보다 환율이 낮았던 일수에 같은 환율이었던 일수의 절반을 더하고, 기준일을 포함한 전체 관측일 수로 나눠 100을 곱합니다.",
     method: "데이터와 계산 방법",
     demoNote: "이 화면의 환율은 화면을 체험할 수 있도록 만든 가상의 평일 데이터입니다. 실제 환율이나 은행 영업일과 다를 수 있습니다.",
     publicNote: "발표일이 같은 두 환율을 사용하며, 발표가 없는 날에는 새 값을 만들지 않습니다.",
     calculation: "선택한 기간의 시작일에 환율이 없으면 그날보다 앞선 가장 가까운 날짜를 사용합니다. 직전 발표일(1D)은 바로 전 값과 비교합니다.",
-    cross: "미국 달러당 원화는 AUD/KRW를 AUD/USD로 나눈 값입니다. 반올림은 화면에 표시할 때만 적용합니다.",
-    privacy: "금액은 이 기기에서만 계산합니다. 언어와 기간 선택만 브라우저에 저장합니다.",
+    cross: "USD/KRW는 AUD/KRW를 AUD/USD로 나눕니다. 미 달러 대비 원화 등락률은 USD/KRW의 역수로 계산합니다. 원화가 강해지면 A$1로 받는 원화는 줄어듭니다.",
+    attribution: "두 환율을 차례로 바꾸는 두 가지 순서에서 각 통화가 더하거나 뺀 금액을 평균합니다(샤플리 방식). 환율 변동을 나눠 본 값으로 경제적 원인을 알 수는 없습니다. 표시할 때 각각 반올림해 합계에 차이가 날 수 있습니다.",
+    factors: (aud, krw) => `다른 환율을 시작일 값으로 고정하면 호주 달러만 변할 때 A$1은 ${aud}, 원화만 변할 때는 ${krw}입니다.`,
+    shares: (aud, krw) => `같은 방향으로 움직인 두 기여액의 비중은 호주 달러 ${aud}, 원화 ${krw}입니다.`,
+    coverage: "기간 내 백분위는 기준일을 포함해 관측일이 5일 이상일 때만 표시합니다.",
+    privacy: "입력값은 이 기기에서만 계산합니다. 언어와 기간 선택만 브라우저에 저장합니다.",
   },
   en: {
     language: "Language",
@@ -70,24 +114,68 @@ export const copy = {
     chartHint: "Use the arrow keys to explore daily rates. Home and End jump to the first and last dates.",
     low: "Low",
     high: "High",
-    pairs: "USD exchange rates",
+    pairs: "What moved AUD/KRW?",
+    period: (start, end) => `${start} to ${end}`,
+    currency: "Currency",
+    vsUsd: "vs USD",
+    perDollar: "Effect per A$1",
+    aud: "AUD",
+    krw: "KRW",
+    explanations: {
+      flat: "Neither currency changed against the US dollar.",
+      audUp: "Only the Australian dollar strengthened, so A$1 was worth more won.",
+      audDown: "Only the Australian dollar weakened, so A$1 was worth fewer won.",
+      wonUp: "Only the won strengthened, so A$1 was worth fewer won.",
+      wonDown: "Only the won weakened, so A$1 was worth more won.",
+      bothLift: "A stronger Australian dollar and a weaker won both lifted AUD/KRW.",
+      bothLower: "A weaker Australian dollar and a stronger won both lowered AUD/KRW.",
+      audStrength: "Both currencies strengthened. The Australian dollar gained more, so AUD/KRW rose.",
+      wonStrength: "Both currencies strengthened. The won gained more, so AUD/KRW fell.",
+      audWeakness: "Both currencies weakened. The Australian dollar lost more, so AUD/KRW fell.",
+      wonWeakness: "Both currencies weakened. The won lost more, so AUD/KRW rose.",
+      offset: "The two effects cancelled out, leaving AUD/KRW unchanged.",
+      nearOffset: "The two effects almost cancelled out. AUD/KRW moved by less than ₩0.01.",
+      small: "The combined change in AUD/KRW was less than ₩0.01.",
+    },
     audUsd: "US dollars per A$1",
     usdKrw: "Won per US$1",
-    previous: "Comparison",
+    previous: "Start",
     amount: "Australian dollars",
+    quick: "Choose an amount in Australian dollars",
+    basis: "Compare with",
+    startRate: (day, rate) => `Start of period · ${day} (${rate})`,
+    custom: "Custom rate",
+    reference: "Reference rate per A$1",
     converted: "Latest value",
-    comparison: "Earlier value",
+    comparison: "Value at start",
+    customValue: "At custom rate",
     difference: "Difference",
     invalid: "Enter an amount above zero and up to A$1 billion, with at most two decimal places.",
+    invalidReference: "Enter a rate above zero and up to ₩1,000,000, with at most eight decimal places.",
     fees: "Amounts exclude fees and exchange rate margins.",
-    weekly: "Weekly news",
-    emptyNews: "No stories have been published.",
+    simulator: "Target rate calculator",
+    conditional: "Multiply the two rates to get the value of A$1 in won. Change the inputs to explore hypothetical rates. These are not forecasts.",
+    implied: "Implied value of A$1",
+    reset: "Reset to latest rates",
+    invalidSimulation: "Enter both rates above zero and up to 1,000,000, with at most eight decimal places.",
+    targetHint: "Rate needed to reach each target when the other input stays fixed",
+    target: "Target",
+    holdKrw: "Fixed USD/KRW",
+    holdAud: "Fixed AUD/USD",
+    history: "Where the rate sits in this period",
+    rank: (value) => `Percentile rank ${value}`,
+    window: (dates, count) => `${dates} · ${count} observations`,
+    rankMethod: "Closer to 100 means A$1 is worth more won than usual for this period. We count days with lower rates, add half the days with equal rates, then divide by all observations including the latest and multiply by 100.",
     method: "Data and calculations",
     demoNote: "The demo uses synthetic weekday rates. Both the rates and trading dates may differ from actual market data.",
     publicNote: "Each pair of rates comes from the same session. Days without a published rate are left out.",
     calculation: "If there’s no rate on the start date, we use the most recent rate before it. The 1D view compares the latest two sessions.",
-    cross: "We divide AUD/KRW by AUD/USD to get the won per US dollar. Values are rounded only for display.",
-    privacy: "Amounts are calculated on this device. Only your language and selected period are saved in your browser.",
+    cross: "USD/KRW is AUD/KRW divided by AUD/USD. We use the inverse of USD/KRW to measure how the won changed against the US dollar. A stronger won means fewer won per A$1.",
+    attribution: "We change the two rates in both possible orders and average each currency’s effect in won (the Shapley method). This splits the movement between currencies without identifying an economic cause. Figures are rounded separately for display and may not add up exactly.",
+    factors: (aud, krw) => `Holding the other rate at its starting value, A$1 would be worth ${aud} if only the Australian dollar moved, or ${krw} if only the won moved.`,
+    shares: (aud, krw) => `Both effects went the same way. The Australian dollar accounted for ${aud} of the change and the won for ${krw}.`,
+    coverage: "We show a percentile rank for periods with at least five observations, including the latest.",
+    privacy: "Calculations run on this device. Only your language and selected period are saved in your browser.",
   },
 };
 
@@ -101,24 +189,37 @@ export function formatters(language) {
   const locale = ko ? "ko-KR" : "en-AU";
   const date = (options) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options }).format;
   const full = date({ year: "numeric", month: "short", day: "numeric" });
+  const numeric = date({ year: "numeric", month: "2-digit", day: "2-digit" });
   const short = date({ month: "short", day: "numeric" });
+  const dayOnly = date({ day: "numeric" });
+  const monthOnly = date({ month: "short" });
   const month = date({ year: "numeric", month: "short" });
   const year = date({ year: "numeric" });
   const fixed = (digits) => new Intl.NumberFormat(locale, {
     minimumFractionDigits: digits, maximumFractionDigits: digits,
   }).format;
-  const number = fixed(2);
   const integer = fixed(0);
+  const small = new Intl.NumberFormat(locale, { maximumSignificantDigits: 2 }).format;
+  const rate = (digits) => {
+    const format = fixed(digits);
+    const halfUnit = 0.5 * 10 ** -digits;
+    return (value) => value > 0 && value < halfUnit ? small(value) : format(value);
+  };
+  const number = rate(2);
   const sign = (value) => value > 0 ? "+" : value < 0 ? "−" : "";
   const won = (value, digits = 2) => {
     const formatted = digits === 0 ? integer(value) : number(value);
     return ko ? formatted + "원" : "₩" + formatted;
   };
   return {
-    locale, number, integer, usd: fixed(4), won, year, month, short,
+    locale, number, integer, decimal: fixed(1), usd: rate(4), won, year, month, short, dayOnly, monthOnly,
     date: (day) => full(timestamp(day)),
+    compactDate: (day) => ko ? day.replaceAll("-", ".") : numeric(timestamp(day)),
     day: (day) => short(timestamp(day)),
-    signedWon: (value, digits) => sign(value) + won(Math.abs(value), digits),
+    signedWon: (value, digits) => {
+      const prefix = digits === 0 && Math.abs(value) < 0.5 ? "" : sign(value);
+      return prefix + won(Math.abs(value), digits);
+    },
     percent: (value) => sign(value) + number(Math.abs(value) * 100) + "%",
   };
 }

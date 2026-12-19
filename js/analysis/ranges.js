@@ -1,9 +1,11 @@
 import { DAY, isoDay, monthsBefore, timestamp } from "../utils/dates.js";
+import { movement, percentile } from "./rates.js";
 
 const MONTHS = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "5Y": 60 };
 export const RANGES = ["1D", "1W", ...Object.keys(MONTHS), "ALL"];
 
 export function startIndex(rows, range) {
+  if (!rows.length) return -1;
   if (range === "ALL") return 0;
   if (range === "1D") return rows.length - 2;
   const end = rows.at(-1).date;
@@ -28,10 +30,11 @@ export function periodFor(rows, range) {
   const period = rows.slice(index);
   const first = period[0];
   const last = period.at(-1);
-  const change = last.aud_krw - first.aud_krw;
+  const analysis = movement(first, last);
   return {
-    rows: period, first, last, change,
-    percent: change / first.aud_krw,
+    rows: period, first, last, analysis,
+    change: analysis.net, percent: analysis.pair_return,
+    rank: percentile(period.map((row) => row.aud_krw)),
     low: period.reduce((a, b) => a.aud_krw <= b.aud_krw ? a : b),
     high: period.reduce((a, b) => a.aud_krw >= b.aud_krw ? a : b),
   };

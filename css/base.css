@@ -81,19 +81,13 @@ h1 span { color: #788d86; margin-inline: .12em; }
 #state { padding-block: clamp(64px, 12vw, 148px); color: var(--muted); }
 #retry { padding: 8px 16px; margin-top: 16px; background: var(--accent); color: white; }
 #stale { margin-top: 24px; color: #8c530a; }
-.news {
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  padding-block: 26px;
-  border-block: 1px solid var(--line);
-}
-.news p, #week { font-size: .94rem; color: var(--muted); }
-.news p { margin-left: auto; }
-#notes, #source { font-size: .9rem; }
-#notes { color: var(--muted); margin: 10px 0 40px; }
-#notes p { max-width: 74ch; margin-block: 8px; line-height: 1.7; }
-summary { padding-block: 13px; display: inline-flex; gap: 10px; align-items: center; font-weight: 550; }
+details, #source { font-size: .94rem; }
+details { border-top: 1px solid var(--line); color: var(--muted); }
+details[open] { padding-bottom: 14px; }
+#notes { margin-bottom: 40px; }
+details p { max-width: 78ch; margin-bottom: 8px; line-height: 1.7; }
+summary { padding-block: 13px; display: flex; gap: 10px; align-items: center; font-weight: 550; color: var(--ink); }
+summary:hover { color: var(--accent); }
 summary::-webkit-details-marker { display: none; }
 summary::before { content: "+"; font: 1.15rem/1 system-ui; color: var(--accent); }
 details[open] summary::before { content: "−"; }
@@ -101,16 +95,13 @@ details[open] summary::before { content: "−"; }
 
 @media (max-width: 760px) {
   .masthead-inner { flex-wrap: wrap; padding-block: 12px 15px; gap: 10px; }
-  .edition { order: 1; width: 100%; font-size: .85rem; }
+  .edition { order: 1; width: 100%; font-size: .9rem; }
   .edition:has([hidden] + [hidden]) { display: none; }
   .identity { gap: 12px; }
   .brand { gap: 5px; font-size: 1.18rem; }
   .brand img { width: 27px; }
   h1 { font-size: .94rem; padding-left: 12px; }
-  #languages { gap: 0; font-size: .82rem; margin-right: -6px; }
-  .news { align-items: flex-start; flex-wrap: wrap; gap: 6px 14px; padding-block: 22px; }
-  .news p { width: 100%; }
-  #week { align-self: center; font-size: .84rem; }
+  #languages { gap: 0; font-size: .875rem; margin-right: -6px; }
 }
 @media (max-width: 375px) {
   .identity { gap: 8px; }

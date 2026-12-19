@@ -16,8 +16,8 @@ from .rates import RateError, read_snapshot, snapshot
 ROOT = Path(__file__).resolve().parents[1]
 WEB = (
     "index.html", "mark.svg", "css/base.css", "css/dashboard.css",
-    "js/main.js", "js/analysis/ranges.js", "js/i18n/index.js",
-    "js/renderers/chart.js", "js/renderers/dashboard.js",
+    "js/main.js", "js/analysis/ranges.js", "js/analysis/rates.js", "js/i18n/index.js",
+    "js/renderers/chart.js", "js/renderers/dashboard.js", "js/renderers/calculators.js",
     "js/utils/dates.js", "js/utils/snapshot.js",
 )
 VENDOR = {

@@ -1,8 +1,8 @@
 import { RANGES, availableRanges, chooseRange, periodFor } from "./analysis/ranges.js";
+import { parseAmount } from "./analysis/rates.js";
 import { chooseLanguage, copy, formatters } from "./i18n/index.js";
-import {
-  parseAmount, renderAmount, renderEdition, renderLanguage, renderPeriod, renderView,
-} from "./renderers/dashboard.js";
+import { renderAmount, renderSimulator } from "./renderers/calculators.js";
+import { renderEdition, renderLanguage, renderPeriod, renderView } from "./renderers/dashboard.js";
 import { loadSnapshot } from "./utils/snapshot.js";
 
 function preference(name) {
@@ -34,11 +34,16 @@ let available;
 let period;
 let showTable = false;
 
+function updateAmount() {
+  renderAmount(period, copy[language], fmt);
+}
+
 function updatePeriod() {
   period = periodFor(snapshot.rows, selected);
   renderPeriod(period, selected, available, copy[language], fmt);
   renderView(period.rows, showTable, copy[language], fmt);
-  renderAmount(period, fmt);
+  updateAmount();
+  renderSimulator(period, fmt);
 }
 
 function render() {
@@ -104,11 +109,31 @@ amount.addEventListener("focus", () => {
   if (parseAmount(amount.value) !== null) amount.value = amount.value.replaceAll(",", "");
   amount.select();
 });
-amount.addEventListener("input", () => renderAmount(period, fmt));
+amount.addEventListener("input", updateAmount);
 amount.addEventListener("blur", () => {
   const value = parseAmount(amount.value);
   if (value !== null) amount.value = new Intl.NumberFormat(fmt.locale).format(value);
-  renderAmount(period, fmt);
+  updateAmount();
 });
+document.querySelectorAll(".quick button").forEach((button) => {
+  button.addEventListener("click", () => {
+    amount.value = fmt.integer(Number(button.value));
+    updateAmount();
+  });
+});
+document.querySelectorAll('input[name="basis"]').forEach((radio) => {
+  radio.addEventListener("change", updateAmount);
+});
+document.getElementById("reference").addEventListener("input", () => {
+  document.getElementById("custom-mode").checked = true;
+  updateAmount();
+});
+document.querySelectorAll(".scenario input").forEach((input) => {
+  input.addEventListener("input", () => {
+    input.dataset.edited = "true";
+    renderSimulator(period, fmt);
+  });
+});
+document.getElementById("reset").addEventListener("click", () => renderSimulator(period, fmt, true));
 retry.addEventListener("click", load);
 load();

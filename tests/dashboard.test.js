@@ -5,10 +5,12 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import "../vendor/echarts-6.1.0/echarts.common.min.js";
+import { parseAmount } from "../js/analysis/rates.js";
 import { RANGES, availableRanges, chooseRange, periodFor } from "../js/analysis/ranges.js";
 import { chooseLanguage, copy, formatters } from "../js/i18n/index.js";
 import { chartOptions } from "../js/renderers/chart.js";
-import { parseAmount, renderAmount, renderEdition, renderPeriod } from "../js/renderers/dashboard.js";
+import { renderAmount, renderSimulator } from "../js/renderers/calculators.js";
+import { renderEdition, renderPeriod } from "../js/renderers/dashboard.js";
 import { DAY, monthsBefore, previousWeek, sydneyToday, timestamp } from "../js/utils/dates.js";
 import { isStale, loadSnapshot, validateSnapshot } from "../js/utils/snapshot.js";
 
@@ -31,9 +33,39 @@ const publicShape = {
   source_url: "https://www.rba.gov.au/statistics/frequency/exchange-rates.html",
 };
 
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+function textFields(t) {
+  // Only text, attributes and rows used by the renderers. No browser or DOM library.
+  const fields = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) =>
+    [id, {
+      dataset: {}, style: {}, parentElement: {},
+      setAttribute(key, value) { this[key] = String(value); },
+      replaceChildren(...rows) { this.rows = rows; },
+    }]));
+  fields.ranges.querySelectorAll = () => [];
+  fields.amount.value = "1,000";
+  fields.reference.value = "930";
+  fields.quick = [1000, 10000, 50000].map((value) => ({
+    value, setAttribute(key, value) { this[key] = String(value); },
+  }));
+  globalThis.document = {
+    getElementById: (id) => fields[id],
+    querySelectorAll: (selector) => selector === ".quick button" ? fields.quick : [],
+    createElement: () => ({ append(...cells) { this.cells = cells.map((c) => c.textContent); } }),
+  };
+  t.after(() => { delete globalThis.document; });
+  return fields;
+}
+
 test("Korean and Australian English have matching interface keys and range labels", () => {
   assert.deepEqual(Object.keys(copy.ko).sort(), Object.keys(copy.en).sort());
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.deepEqual(Object.keys(copy.ko.explanations).sort(), Object.keys(copy.en.explanations).sort());
+  for (const key of Object.keys(copy.ko)) assert.equal(typeof copy.ko[key], typeof copy.en[key], key);
+  assert.doesNotMatch(html, /class="news"|id="weekly"|<details[^>]*\bopen\b/);
+  assert.deepEqual([...html.matchAll(/<button type="button" value="(\d+)"/g)].map((m) => Number(m[1])),
+    [1000, 10000, 50000]);
+  assert.match(html, /id="reference" value="930"/);
   for (const text of Object.values(copy)) {
     assert.equal(text.ranges.length, RANGES.length);
     for (const [, key] of html.matchAll(/data-(?:copy|label)="([^"]+)"/g)) {
@@ -102,13 +134,15 @@ test("clamped month ends, leap days and closed dates use the preceding observati
   assert.equal(monthsBefore("2024-03-31", 1), "2024-02-29");
   assert.equal(monthsBefore("2025-03-31", 1), "2025-02-28");
   assert.equal(monthsBefore("2024-02-29", 12), "2023-02-28");
-  const rows = ["2026-04-02", "2026-04-07", "2026-04-13"].map((date) => ({ date, aud_krw: 900 }));
+  const rows = ["2026-04-02", "2026-04-07", "2026-04-13"].map((date) => ({ date, aud_usd: 0.6, aud_krw: 900 }));
   assert.equal(periodFor(rows, "1W").first.date, "2026-04-02");
   assert.equal(periodFor(rows, "1D").first.date, "2026-04-07");
   assert.equal(periodFor(rows, "1W").percent, 0);
 });
 
 test("unsupported ranges cannot be selected or restored", () => {
+  assert.deepEqual(availableRanges([]), []);
+  assert.throws(() => periodFor([], "ALL"), RangeError);
   const available = availableRanges(sample.rows);
   assert.deepEqual(available, ["1D", "ALL"]);
   assert.equal(chooseRange(available, "1M"), "ALL");
@@ -117,7 +151,24 @@ test("unsupported ranges cannot be selected or restored", () => {
   assert.deepEqual(availableRanges(sample.rows.slice(1)), ["ALL"]);
   const result = periodFor(sample.rows, "ALL");
   assert.equal(result.change, -1);
-  assert.equal(result.percent, -1 / 900);
+  assert.equal(result.percent, 899 / 900 - 1);
+});
+
+test("all eight demo windows match the Python reference before formatting", async () => {
+  const periods = RANGES.map((range) => periodFor(demo.rows, range));
+  const { stdout } = await promisify(execFile)("python3", ["-c", `
+import json, sys
+from scripts.analysis import movement, percentile
+from scripts.demo_rates import demo_rates
+from scripts.rates import Pair
+def calculate(rows):
+    first, last = (Pair(row['aud_usd'], row['aud_krw']) for row in (rows[0], rows[-1]))
+    return [movement(first, last), percentile([row['aud_krw'] for row in rows])]
+rows = json.loads(demo_rates())['rows']
+print(json.dumps([calculate(rows[-int(n):]) for n in sys.argv[1:]], allow_nan=False))
+`, ...periods.map((period) => String(period.rows.length))], { cwd: new URL("../", import.meta.url) });
+  const reference = JSON.parse(stdout);
+  periods.forEach((period, index) => assert.deepEqual([period.analysis, period.rank], reference[index]));
 });
 
 test("each demo period has its own dates, extremes and delta, with an independent week", () => {
@@ -146,40 +197,160 @@ test("amounts accept grouped dollars and cents and reject ambiguous or invalid i
   }
 });
 
-test("changing the range refreshes the quotes and amount while the news dates stay fixed", (t) => {
-  // Minimal text destinations for the renderers. No browser or DOM library needed.
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const fields = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) =>
-    [id, { dataset: {}, setAttribute() {}, parentElement: {}, nextElementSibling: { dataset: {} } }]));
-  fields.ranges.querySelectorAll = () => [];
-  fields.amount.value = "1,000";
-  globalThis.document = { getElementById: (id) => fields[id] };
-  t.after(() => { delete globalThis.document; });
+test("only the movement panel shortens the range and keeps a spoken date label", (t) => {
+  const fields = textFields(t);
+  const period = periodFor(demo.rows, "1M");
+  for (const [lang, compact, spoken] of [
+    ["ko", "2026.11.18 → 2026.12.18", "2026년 11월 18일부터 2026년 12월 18일까지"],
+    ["en", "18/11/2026 → 18/12/2026", "18 Nov 2026 to 18 Dec 2026"],
+  ]) {
+    renderPeriod(period, "1M", RANGES, copy[lang], formatters(lang));
+    assert.equal(fields["period-dates"].textContent, compact);
+    assert.equal(fields["period-label"].textContent, spoken);
+  }
+  assert.match(html, /id="period-dates" aria-hidden="true"/);
+  assert.match(html, /aria-labelledby="pairs-title period"/);
+});
+
+test("each range refreshes quotes, contributions, historical amounts, period and rank", (t) => {
+  const fields = textFields(t);
   for (const lang of ["ko", "en"]) {
     const fmt = formatters(lang);
     for (const source of [sample, demo]) {
       renderEdition(source, copy[lang], fmt);
       assert.equal(fields.source.hidden, true);
       assert.equal(fields["as-of"].dateTime, source.as_of);
-      const week = fields.week.textContent;
       const available = availableRanges(source.rows);
       for (const range of available) {
         const period = periodFor(source.rows, range);
         renderPeriod(period, range, available, copy[lang], fmt);
-        renderAmount(period, fmt);
-        const { first, last } = period;
-        assert.equal(fields.week.textContent, week);
+        renderAmount(period, copy[lang], fmt);
+        const { first, last, analysis, rank } = period;
         assert.equal(fields.since.textContent, copy[lang].since(fmt.date(first.date)));
         assert.equal(fields.spot.textContent, fmt.number(last.aud_krw));
         assert.equal(fields["aud-previous"].textContent, fmt.usd(first.aud_usd));
         assert.equal(fields["krw-previous"].textContent, fmt.number(first.aud_krw / first.aud_usd));
         assert.equal(fields["usd-krw"].textContent, fmt.number(last.aud_krw / last.aud_usd));
+        assert.equal(fields["aud-return"].textContent, fmt.percent(analysis.aud_return));
+        assert.equal(fields["krw-return"].textContent, fmt.percent(analysis.krw_return));
+        assert.equal(fields["aud-effect"].textContent, fmt.signedWon(analysis.aud_contribution));
+        assert.equal(fields["krw-effect"].textContent, fmt.signedWon(analysis.krw_contribution));
+        assert.equal(fields.shares.hidden, !analysis.shares);
+        assert.equal(fields.history.hidden, rank === null);
+        if (rank !== null) {
+          assert.equal(fields.rank.textContent, copy[lang].rank(fmt.decimal(rank)));
+          const dates = fmt.date(first.date) + " → " + fmt.date(last.date);
+          assert.equal(fields.window.textContent, copy[lang].window(dates, fmt.integer(period.rows.length)));
+        }
+        assert.equal(fields["start-label"].textContent, copy[lang].startRate(fmt.date(first.date), fmt.won(first.aud_krw)));
+        assert.equal(fields["previous-label"].textContent, copy[lang].comparison);
         assert.equal(fields.converted.textContent, fmt.won(last.aud_krw * 1000, 0));
         assert.equal(fields.comparison.textContent, fmt.won(first.aud_krw * 1000, 0));
         assert.equal(fields.difference.textContent, fmt.signedWon(period.change * 1000, 0));
       }
     }
   }
+});
+
+test("opposite effects share a scale and a stronger won lowers the AUD/KRW quote", (t) => {
+  const fields = textFields(t);
+  const fmt = formatters("ko");
+  const show = (rows) => renderPeriod(periodFor(rows, "ALL"), "ALL", ["ALL"], copy.ko, fmt);
+  show(sample.rows);
+  assert.equal(fields["aud-effect"].textContent, "+29.50원");
+  assert.equal(fields["krw-effect"].textContent, "−30.50원");
+  assert.equal(fields["krw-return"].textContent, "+3.45%");
+  assert.equal(fields["aud-bar"].dataset.direction, "up");
+  assert.equal(fields["krw-bar"].dataset.direction, "down");
+  assert.equal(fields["krw-bar"].style.width, "50%");
+  assert.ok(Math.abs(parseFloat(fields["aud-bar"].style.width) - 50 * 29.5 / 30.5) < 1e-12);
+  assert.equal(fields.explanation.textContent, copy.ko.explanations.wonStrength);
+  assert.equal(fields["single-factors"].textContent, copy.ko.factors("930.00원", "870.00원"));
+  assert.equal(fields.shares.hidden, true);
+  show([sample.rows[0], { ...sample.rows[0], date: sample.as_of }]);
+  assert.equal(fields["aud-bar"].style.width, "0%");
+  assert.equal(fields["krw-bar"].style.width, "0%");
+  assert.equal(fields.explanation.textContent, copy.ko.explanations.flat);
+  show(sample.rows.slice(-1));
+  assert.equal(fields["period-dates"].textContent, fmt.date(sample.as_of));
+  assert.equal(fields["period-label"].textContent, fmt.date(sample.as_of));
+  assert.equal(fields.contributions.hidden, true);
+  assert.equal(fields.history.hidden, true);
+  assert.equal(fields["single-factors"].hidden, true);
+});
+
+test("custom comparisons stay independent of range and recover from invalid inputs", (t) => {
+  const fields = textFields(t);
+  const show = (period) => renderAmount(period, copy.ko, formatters("ko"));
+  fields["custom-mode"].checked = true;
+  const period = periodFor(sample.rows, "1D");
+  show(period);
+  assert.equal(fields.converted.textContent, "899,000원");
+  assert.equal(fields.comparison.textContent, "930,000원");
+  assert.equal(fields.difference.textContent, "−31,000원");
+  assert.equal(fields["previous-label"].textContent, copy.ko.customValue);
+  for (const { value } of fields.quick) {
+    fields.amount.value = String(value);
+    for (const range of RANGES) {
+      show(periodFor(demo.rows, range));
+      assert.equal(fields.comparison.textContent, formatters("ko").won(value * 930, 0));
+      assert.equal(fields.quick.find((b) => b["aria-pressed"] === "true").value, value);
+    }
+  }
+  fields.reference.value = "1e3";
+  show(period);
+  assert.equal(fields["invalid-reference"].hidden, false);
+  assert.equal(fields.converted.textContent, "44,950,000원");
+  assert.equal(fields.difference.textContent, "—");
+  fields["custom-mode"].checked = false;
+  show(period);
+  assert.equal(fields["invalid-reference"].hidden, true);
+  assert.equal(fields.difference.textContent, "−50,000원");
+  fields.amount.value = "0";
+  show(period);
+  assert.equal(fields.invalid.hidden, false);
+  assert.equal(fields.converted.textContent, "—");
+  fields.amount.value = "1,000";
+  fields.reference.value = "899";
+  show(periodFor(sample.rows.slice(-1), "ALL"));
+  assert.equal(fields["start-mode"].disabled, true);
+  assert.equal(fields["custom-mode"].checked, true);
+  assert.equal(fields.difference.textContent, "0원");
+});
+
+test("simulator recomputes both conditional paths, rejects blanks and resets without rounding the cross", (t) => {
+  const fields = textFields(t);
+  const period = periodFor(demo.rows, "1M");
+  const fmt = formatters("en");
+  renderSimulator(period, fmt);
+  assert.equal(fields.implied.textContent, fmt.won(period.last.aud_krw));
+  fields["sim-aud"].dataset.edited = "true";
+  fields["sim-krw"].dataset.edited = "true";
+  fields["sim-aud"].value = "0.60";
+  fields["sim-krw"].value = "1,500";
+  renderSimulator(period, fmt);
+  assert.equal(fields.implied.textContent, "₩900.00");
+  assert.deepEqual(fields.targets.rows.map((r) => r.cells), [
+    ["₩900", "0.6000", "1,500.00"], ["₩950", "0.6333", "1,583.33"], ["₩1,000", "0.6667", "1,666.67"],
+  ]);
+  fields["sim-krw"].value = "";
+  renderSimulator(period, fmt);
+  assert.equal(fields["invalid-simulation"].hidden, false);
+  assert.equal(fields.implied.textContent, "—");
+  assert.equal(fields.targets.rows[0].cells[1], "—");
+  renderSimulator(period, fmt, true);
+  assert.equal(fields["invalid-simulation"].hidden, true);
+  assert.equal(fields["sim-aud"].value, fmt.usd(period.last.aud_usd));
+  assert.equal(fields["sim-krw"].value, fmt.number(period.analysis.end_usd_krw));
+  assert.equal(fields.implied.textContent, fmt.won(period.last.aud_krw));
+  // A change to one input keeps the unedited leg at full precision.
+  fields["sim-aud"].dataset.edited = "true";
+  fields["sim-aud"].value = "10";
+  renderSimulator(period, fmt);
+  assert.equal(fields.implied.textContent, "₩13,478.86");
+  fields["sim-krw"].dataset.edited = "true";
+  renderSimulator(period, fmt);
+  assert.equal(fields.implied.textContent, "₩13,478.90");
 });
 
 test("ECharts time scale preserves weekends and localises the actual observation tooltip", () => {
@@ -194,6 +365,19 @@ test("ECharts time scale preserves weekends and localises the actual observation
   assert.equal(data[1][0], timestamp(rows[1].date));
   assert.equal(options.tooltip.formatter([{ dataIndex: 1 }]),
     fmt.date(rows[1].date) + "\n" + fmt.won(rows[1].aud_krw));
+});
+
+test("chart ticks keep month boundaries clear without repeating dates in either language", () => {
+  const { rows } = periodFor(demo.rows, "1M");
+  for (const language of ["ko", "en"]) {
+    const fmt = formatters(language);
+    const { xAxis, tooltip } = chartOptions(rows, fmt, 710);
+    const labels = xAxis.axisLabel.customValues.map(xAxis.axisLabel.formatter);
+    assert.deepEqual(labels, language === "ko"
+      ? ["11월 18일", "24일", "12월 1일", "7일", "14일", "18일"]
+      : ["18 Nov", "24", "1 Dec", "7", "14", "18"]);
+    assert.ok(tooltip.formatter([{ dataIndex: 0 }]).startsWith(fmt.date(rows[0].date)));
+  }
 });
 
 test("the pinned chart engine accepts all ranges at narrow and wide widths without a browser", () => {

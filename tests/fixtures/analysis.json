@@ -1,0 +1,91 @@
+{
+  "first": {"aud_usd": 0.6, "aud_krw": 900},
+  "movements": [
+    {
+      "case": "wonStrength",
+      "last": {"aud_usd": 0.62, "aud_krw": 899},
+      "expected": {
+        "start_usd_krw": 1500, "end_usd_krw": 1450,
+        "aud_return": 0.03333333333333333, "krw_return": 0.034482758620689655,
+        "pair_return": -0.0011111111111111111,
+        "aud_contribution": 29.5, "krw_contribution": -30.5, "net": -1,
+        "aud_only": 930, "krw_only": 870, "shares": null
+      }
+    },
+    {
+      "case": "offset",
+      "last": {"aud_usd": 0.75, "aud_krw": 900},
+      "expected": {
+        "aud_return": 0.25, "krw_return": 0.25, "pair_return": 0,
+        "aud_contribution": 202.5, "krw_contribution": -202.5, "net": 0,
+        "aud_only": 1125, "krw_only": 720, "shares": null
+      }
+    },
+    {
+      "case": "nearOffset",
+      "last": {"aud_usd": 0.75, "aud_krw": 900.0001},
+      "expected": {"aud_contribution": 202.50001, "krw_contribution": -202.49991, "net": 0.0001, "shares": null}
+    },
+    {
+      "case": "bothLift",
+      "last": {"aud_usd": 0.70, "aud_krw": 1120},
+      "expected": {
+        "aud_return": 0.16666666666666666, "krw_return": -0.0625,
+        "aud_contribution": 155, "krw_contribution": 65, "net": 220,
+        "shares": [0.7045454545454546, 0.29545454545454547]
+      }
+    },
+    {
+      "case": "bothLower",
+      "last": {"aud_usd": 0.50, "aud_krw": 700},
+      "expected": {
+        "aud_return": -0.16666666666666666, "krw_return": 0.07142857142857142,
+        "aud_contribution": -145, "krw_contribution": -55, "net": -200,
+        "shares": [0.725, 0.275]
+      }
+    },
+    {
+      "case": "wonDown",
+      "last": {"aud_usd": 0.6, "aud_krw": 960},
+      "expected": {"aud_return": 0, "krw_return": -0.0625, "aud_contribution": 0, "krw_contribution": 60, "shares": null}
+    },
+    {
+      "case": "audUp",
+      "last": {"aud_usd": 0.70, "aud_krw": 1050},
+      "expected": {"krw_return": 0, "aud_contribution": 150, "krw_contribution": 0, "shares": null}
+    },
+    {
+      "case": "flat",
+      "last": {"aud_usd": 0.60, "aud_krw": 900},
+      "expected": {"aud_return": 0, "krw_return": 0, "aud_contribution": 0, "krw_contribution": 0, "net": 0, "shares": null}
+    },
+    {
+      "case": "small",
+      "last": {"aud_usd": 0.600001, "aud_krw": 900.002},
+      "expected": {"aud_contribution": 0.00150000041667, "krw_contribution": 0.00049999958333, "net": 0.002, "shares": null}
+    }
+  ],
+  "amounts": [
+    {"amount": 1000, "latest": 899, "reference": 930, "converted": 899000, "comparison": 930000, "difference": -31000},
+    {"amount": 50, "latest": 899, "reference": 898.99, "converted": 44950, "comparison": 44949.5, "difference": 0.5},
+    {"amount": 50, "latest": 898.99, "reference": 899, "converted": 44949.5, "comparison": 44950, "difference": -0.5},
+    {"amount": 2.5, "latest": 900.25, "reference": 900.05, "converted": 2250.625, "comparison": 2250.125, "difference": 0.5}
+  ],
+  "simulation": {
+    "aud_usd": 0.62, "usd_krw": 1450, "aud_krw": 899,
+    "targets": [
+      {"target": 900, "aud_usd": 0.6206896551724138, "usd_krw": 1451.6129032258063},
+      {"target": 950, "aud_usd": 0.6551724137931034, "usd_krw": 1532.258064516129},
+      {"target": 1000, "aud_usd": 0.6896551724137931, "usd_krw": 1612.9032258064517}
+    ]
+  },
+  "ranks": [
+    {"rates": [], "rank": null},
+    {"rates": [920, 910, 900, 930], "rank": null},
+    {"rates": [900, 900, 900, 900, 900], "rank": 50},
+    {"rates": [900, 900, 899, 905, 900], "rank": 50},
+    {"rates": [900, 901, 905, 903, 901, 903], "rank": 66.66666666666667},
+    {"rates": [900, 901, 902, 903, 904], "rank": 90},
+    {"rates": [904, 903, 902, 901, 900], "rank": 10}
+  ]
+}

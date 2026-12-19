@@ -7,16 +7,26 @@ const FONT = '"IBM Plex Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-seri
 // determines the horizontal position of every point.
 function dateAxis(points, width, fmt) {
   const span = (points.at(-1)[0] - points[0][0]) / DAY;
-  const label = span > 730 ? fmt.year : span > 100 ? fmt.month : fmt.short;
   const count = Math.min(points.length, 6, Math.max(2, 1 + Math.floor((width - 96) / 84)));
   const dates = Array.from({ length: count }, (_, i) =>
     points[Math.round(i * (points.length - 1) / (count - 1))][0]);
+  // Keep the first label and changes of month/year explicit, even on narrow screens.
+  const labels = new Map(dates.map((time, index) => {
+    const previous = dates[index - 1];
+    if (span > 730) return [time, fmt.year(time)];
+    if (span > 100) {
+      const newYear = !index || fmt.year(previous) !== fmt.year(time);
+      return [time, newYear ? fmt.month(time) : fmt.monthOnly(time)];
+    }
+    const newMonth = !index || fmt.month(previous) !== fmt.month(time);
+    return [time, newMonth ? fmt.short(time) : fmt.dayOnly(time)];
+  }));
   return {
     type: "time", min: "dataMin", max: "dataMax", minInterval: DAY,
     axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
     axisLabel: {
-      customValues: dates, formatter: (time) => label(time),
-      hideOverlap: true, margin: 13, color: "#546665",
+      customValues: dates, formatter: (time) => labels.get(time) ?? fmt.short(time),
+      hideOverlap: true, margin: 13, color: "#546665", fontSize: 13,
     },
   };
 }
@@ -45,14 +55,14 @@ export function chartOptions(rows, fmt, width) {
     animation: false,
     useUTC: true,
     textStyle: { fontFamily: FONT, fontSize: 12 },
-    grid: { top: 14, left: 36, right: 58, bottom: 36, outerBoundsMode: "none" },
+    grid: { top: 14, left: 40, right: 62, bottom: 36, outerBoundsMode: "none" },
     xAxis: dateAxis(points, width, fmt),
     yAxis: {
       type: "value", position: "right", scale: true, ...rateScale(rows),
       axisLine: { show: false }, axisTick: { show: false },
       axisLabel: {
         formatter: new Intl.NumberFormat(fmt.locale, { maximumFractionDigits: 2 }).format,
-        color: "#546665", margin: 12,
+        color: "#546665", margin: 12, fontSize: 13,
       },
       splitLine: { lineStyle: { color: "#e1e8e6", type: "dashed" } },
     },

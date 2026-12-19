@@ -1,5 +1,43 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 3단계 화면 승인 및 커밋 전 최종 확인
+
+소유자가 계산 결과와 화면을 승인했습니다. 환율 변동 분석 패널에서만 기간을 `2026.11.18 → 2026.12.18` 또는 `18/11/2026 → 18/12/2026`으로 표시합니다. 화면 읽기 도구에는 시작일과 종료일을 문장으로 제공하며 백분위와 다른 영역의 날짜 형식은 유지했습니다.
+
+- `.venv/bin/python -m pytest -q` 104건, `node --test` 2개 파일, `node --test --test-isolation=none` 30건 통과. 두 언어의 날짜와 단일 관측일 표시를 확인했습니다.
+- `.venv/bin/python -m scripts.build`, `.venv/bin/python -m scripts.build --check` 일반 18개, `.venv/bin/python -m scripts.build --demo`, `.venv/bin/python -m scripts.build --demo --check` 데모 19개 파일 검증을 통과했습니다.
+- `git diff --check` 통과. `git ls-files -ci --exclude-standard` 결과는 비어 있습니다. 기존 ZIP은 제외합니다. 브라우저, 실측 조회, 푸시와 배포는 실행하지 않았습니다. 재배포 권한은 미확인입니다. 다음 작업은 4단계 갱신 및 배포 경로 구축입니다.
+
+## 2026-12-19 (퍼스) · 3단계 구현과 오프라인 검증 완료, 미커밋
+
+### 2단계 로컬 커밋
+
+소유자가 승인한 2단계 파일 23개만 `edd3cf68c029b284213aba7e4ef382bb0ed5aa63` (`feat: add bilingual AUD/KRW dashboard and interactive charts`)로 커밋했습니다. 아래 2단계 재검증에 이어 `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history`를 통과했습니다. 커밋 후 이력 검사도 통과했습니다. 기존 ZIP은 미추적 상태로 보존했습니다. 3단계는 스테이징하거나 커밋하지 않았습니다.
+
+### 3단계 구현
+
+- `scripts/analysis.py`와 `js/analysis/rates.js`에서 미 달러 대비 등락률, 두 가지 적용 순서를 평균한 기여액, 한쪽만 변한 경우의 환율, 금액 비교, 목표 환율과 백분위를 계산합니다. `js/analysis/ranges.js`에서 선택 기간의 실제 시작일과 기준일을 사용합니다.
+- `index.html`, `css/`, `js/main.js`, `js/i18n/index.js`, `js/renderers/`에 공통 영점 막대와 한·영 설명을 연결했습니다. 기존 차트와 두 환율을 유지하고 날짜 축의 반복 표기와 작은 글씨를 조정했습니다. 주간 소식은 자료 연동 전까지 숨겼습니다.
+- 기간 시작일 비교가 기본이며 직접 입력 환율은 930원에서 시작합니다. A$1,000·10,000·50,000 단축 버튼을 추가했습니다. A$50에 환율 차이가 0.01원일 때 부동소수점 오차로 차이가 0원으로 표시되는 사례를 재현했습니다. 이제 반올림 전 환산액끼리 빼고 표시 시 반올림하며 양쪽 부호를 테스트합니다.
+- 목표 환율 계산기, 기간 내 백분위와 계산 설명은 기본적으로 접혀 있습니다. 계산기 초기화는 원래 정밀도의 기준일 환율을 사용합니다. 표본이 5일 미만이면 백분위를 숨깁니다. 기여 비중은 같은 방향의 두 기여액이 각각 절댓값 0.005원 이상이고 순변동 폭이 0.01원 이상일 때만 표시합니다.
+- `scripts/build.py`의 허용 목록에 분석과 계산기 JS 모듈만 추가했습니다. `tests/fixtures/analysis.json`, `tests/test_analysis.py`, `tests/analysis.test.js`, `tests/dashboard.test.js`, `tests/test_build.py`로 계산과 빌드를 검증했습니다. 사용법과 가정은 [README](../README.md)에 반영했습니다.
+
+### 3단계 검증
+
+| 명령 또는 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pytest -q` | 104건 통과. 합성 표본, 계산 순서, 기여액 합계, 상쇄·보합·동률·입력 오류, 기존 수집·빌드 검사 포함 |
+| `node --test`, `node --test --test-isolation=none` | 2개 테스트 파일, 29건 통과. 데모 8개 기간의 반올림 전 계산값과 백분위가 Python과 일치. 한·영 키, 설명, 기간별 표시, 두 비교 모드, 목표 환율과 초기화, 윤일, 차트 좌표와 날짜 축 확인 |
+| `.venv/bin/python -m scripts.build`, `.venv/bin/python -m scripts.build --check` | 일반 빌드 18개 파일 검증. 공개 승인 자료 없음, 데이터 파일 없음 |
+| `.venv/bin/python -m scripts.build --demo`, `.venv/bin/python -m scripts.build --demo --check` | 데모 19개 파일 검증. 합성 1,566행과 예시 표시 유지. 마지막 빌드는 [로컬 미리보기](../README.md#데모-미리보기)용 데모 |
+| `node --input-type=module`로 두 빌드의 `dist/js/main.js` 실행 | 입력 요소와 데이터 요청을 모의 처리. 일반 모드는 요청 0회, 데모는 합성 파일 1회. 언어, 8개 기간, 금액 단축 버튼, 직접 입력, 계산기와 초기화, 언어·기간만 저장하는 동작 확인 |
+| `node --check`, `git diff --check`, `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard` | 자체 JS 문법 및 공백 검사 통과. 스테이징 파일과 무시 규칙에 걸린 추적 파일 없음 |
+| `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history` | 인덱스와 로컬 이력 통과. 3단계 작업 파일은 별도 패턴 검사, 실제 빌드 결과는 두 모드의 `--check`로 검사 |
+
+Node.js에서 Python을 동기 호출한 첫 대조 테스트는 샌드박스에서 `EPERM`이 발생했습니다. 같은 테스트가 샌드박스 밖에서 통과한 뒤 기존 테스트의 비동기 호출 방식으로 바꿨습니다. 최종 검사 두 가지 모두 기본 환경에서 통과했습니다.
+
+실측 조회, 비공개 설정 접근, OpenAI 호출, 브라우저·스크린샷 검사, 푸시와 배포는 하지 않았습니다. 소유자의 다음 확인 사항은 데스크톱과 모바일에서의 3단계 화면 검토입니다. 실측 환율 재배포 권한은 미확인입니다. 다음 개발 단계는 4단계 자동 갱신과 Pages이며 이번 작업에는 포함하지 않았습니다.
+
 ## 2026-12-19 (퍼스) · 2단계 구현 및 CLI 검증 완료, 데스크톱 디자인 승인
 
 1단계를 로컬 커밋 `f89719822037a7d8e4eaa05beb75f7d76e05dad4` (`feat: implement validated daily exchange rate pipeline`)로 마쳤습니다. 소유자가 2단계 데스크톱 화면을 직접 확인하고 전체 디자인을 승인했습니다. 커밋 전 Python 75건, Node.js 11건, 일반·데모 빌드와 각 `--check`를 다시 통과했습니다. 기존 1단계 ZIP은 제외했습니다.
