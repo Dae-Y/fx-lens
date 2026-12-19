@@ -1,0 +1,54 @@
+[
+  {
+    "date": "2026-12-17",
+    "base": "AUD",
+    "quote": "KRW",
+    "rate": 900.0,
+    "providers": [
+      {
+        "key": "RBA",
+        "date": "2026-12-17",
+        "rate": 900.0
+      }
+    ]
+  },
+  {
+    "date": "2026-12-17",
+    "base": "AUD",
+    "quote": "USD",
+    "rate": 0.6,
+    "providers": [
+      {
+        "key": "RBA",
+        "date": "2026-12-17",
+        "rate": 0.6
+      }
+    ]
+  },
+  {
+    "date": "2026-12-18",
+    "base": "AUD",
+    "quote": "KRW",
+    "rate": 899.0,
+    "providers": [
+      {
+        "key": "RBA",
+        "date": "2026-12-18",
+        "rate": 899.0
+      }
+    ]
+  },
+  {
+    "date": "2026-12-18",
+    "base": "AUD",
+    "quote": "USD",
+    "rate": 0.62,
+    "providers": [
+      {
+        "key": "RBA",
+        "date": "2026-12-18",
+        "rate": 0.62
+      }
+    ]
+  }
+]

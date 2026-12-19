@@ -1,0 +1,67 @@
+# FX Lens 진행 기록
+
+## 2026-12-19 (퍼스) · 1단계 병합 및 커밋 전 검증
+
+저장소 루트의 `fx-lens-phase1-fixes.zip`을 임시 디렉터리에서 풀어 8개 파일을 대조하고 병합했습니다. 새 지침의 합성 예시와 스냅샷 경계 검사를 반영했습니다. 원본 ZIP과 기존 캐시는 보존했습니다.
+
+- `.venv/bin/python -m pytest -q`에서 오프라인 테스트 64건이 통과했습니다.
+- `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18`을 두 번 실행했습니다. 합성 2행을 저장하고 다시 읽어 검증했습니다. 두 번째 결과는 `unchanged`였으며 파일 내용, 수정 시각, inode가 같았습니다.
+- `git check-ignore -v data/private/ data/private/rates.json .cache/ .cache/fixtures/demo-rates.json`에서 네 경로가 모두 제외됐고 `git ls-files -ci --exclude-standard` 결과는 비었습니다.
+- `git diff --cached --name-only`와 인덱스 내용 검사로 1단계와 스타터 18개 파일만 확인했습니다. 유일한 JSON은 합성 표본이며 기존 실측 수치와 생성 파일은 없습니다. `git diff --cached --check`, `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history`를 통과했습니다.
+
+이번 검증은 실시간 조회와 배포를 포함하지 않습니다. 재배포 권한 확인은 계속 보류합니다. 다음은 2단계 오프라인 데모와 한·영 대시보드입니다.
+
+## 2026-12-19 (퍼스) · 1단계 리뷰 수정본
+
+기존 스냅샷에서 같은 해의 첫 발표일 하나를 지웠을 때 7행 중 나머지 6행이 검증을 통과했습니다. 시작일을 남은 행에서 추정하던 코드가 원인이었습니다. 이제 `coverage_start`와 `as_of`를 행의 양 끝과 대조합니다. 앞 행이 사라지면 데이터를 다시 받기 전에 중단하고 기존 파일을 보존합니다.
+
+- 실측 자료는 `data/private/rates.json`에만 저장합니다. 저장소의 기존 무시 규칙이 적용되는 경로입니다. 실측 환율의 재배포 권한은 아직 확인되지 않았습니다.
+- 고정 표본과 문서 예시를 합성 수치로 교체했습니다. `--fixture` 출력은 `.cache/fixtures/demo-rates.json`에 저장하며, 합성 자료에 RBA 출처를 붙이지 않습니다. 이전 캐시는 그대로 둡니다.
+- 리뷰 ZIP에는 원본 JSON 표본이 없어 테스트에 적힌 값과 형식으로 재구성했습니다. 별도의 Python 3.12 환경에서 원본 58건과 수정본 64건이 각각 통과했습니다. 수정본은 표본 재실행 시 `unchanged`를 반환했습니다.
+- 2023-01-01부터 2026-12-18까지 달력상 발표일 997개를 확인하고, 12월 17~18일 환율 4개를 [RBA 공식 표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html)와 대조했습니다. 리뷰 환경의 네트워크 제한으로 전체 환율 1,994개 대조는 다시 실행하지 못했습니다. 아래 전체 대조 결과는 초기 구현 당시의 로컬 기록입니다.
+
+다음 작업은 로컬 변경과 수정본을 병합해 검증한 뒤 1단계를 커밋하는 것입니다. 2단계에서는 합성 시계열에 예시 표시를 붙여 한·영 화면을 개발합니다. 승인된 공개 자료가 없을 때 일반 빌드는 데이터 없음 상태를 표시합니다.
+
+## 2026-12-18 (퍼스) · 1단계 초기 구현 기록
+
+이하 저장 경로와 테스트 수는 리뷰 전 버전 기준입니다. 현재 사용법은 [README](../README.md)를 따릅니다.
+
+**일별 환율 파이프라인**을 구현하고 오프라인 테스트와 공개 데이터 대조를 마쳤습니다. 공개용 실데이터 파일을 저장하거나 배포하지 않았습니다.
+
+### 구현
+
+- 기존 보호 파일과 소유자의 미추적 파일을 유지했습니다. `requirements.txt`는 WSL/Linux용 테스트 의존성을 고정하며 `pytest.ini`는 두 pytest 실행 방식에서 같은 모듈을 찾도록 합니다.
+- `scripts/frankfurter.py`는 Frankfurter v2에서 AUD 기준 USD·KRW를 RBA 하나로 제한합니다. `expand=providers`로 각 관측값의 출처·날짜·값을 재검사합니다. GET은 소켓 제한 시간 10초, 최대 3회, 응답 크기 2 MiB 이내로 제한합니다.
+- `scripts/rates.py`는 발표일과 양수인 두 원천 환율을 확인하고 스냅샷 v1을 검증합니다. 주말과 NSW 휴일은 건너뜁니다. 날짜별 중복은 같은 값만 허용합니다. 스키마와 출처 표기는 [README](../README.md)에 정리했습니다.
+- `scripts/refresh_rates.py`는 최근 5개 발표일을 겹쳐 확인합니다. 기존 관측값이 바뀌면 검토할 날짜를 알리고 중단합니다. 변경한 값은 날짜별 승인 후에만 반영합니다. 임시 파일을 같은 디렉터리에서 재검증한 뒤 원자적으로 교체합니다.
+- `tests/fixtures/frankfurter-rba.json`은 지침의 이틀치 표본입니다. 표본 결과는 `.cache/fixtures/rates.json`에만 쓰며 `origin: fixture`로 구분합니다. 공개 경로는 `--live`로 받은 자료 전용입니다.
+
+### 오프라인 검증
+
+Python 3.12.3 환경에서 `python3 -m venv .venv`로 가상환경을 만들었습니다. 최초 의존성 설치에만 패키지 저장소를 사용했습니다.
+
+| 실행 명령 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pip --isolated install --no-index -r requirements.txt`, `.venv/bin/python -m pip --isolated check` | 설치된 고정 버전 5개 일치, 의존성 충돌 없음 |
+| `.venv/bin/python -m pytest -q`, `.venv/bin/pytest -q` | 각 58건 통과. 네트워크 연결을 차단하고 HTTP 응답과 장애를 모의 처리 |
+| `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18` | 2행 저장, 기준일 2026-12-18. 재실행 시 `unchanged` |
+| `git check-ignore -v --no-index .env .env.local scratch.env credentials.json .venv/ data/raw/ dist/` | 모두 제외됨 |
+| `git diff --check`, `git diff --cached --name-only`, `git ls-files -ci --exclude-standard` | 공백 오류, 스테이징한 파일, 무시 규칙에 걸린 추적 파일 모두 없음 |
+| `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history` | 인덱스와 로컬 참조에서 도달 가능한 이력의 알려진 패턴 검사 통과. 미추적 파일은 이 검사 범위 밖 |
+| 별도 Python 검사 (`key_guard.check_name`, `SECRET`, `ASSIGN`, `read_snapshot`) | 이번에 작성·수정한 파일 12개와 생성한 표본 1개에서 알려진 패턴 및 공백 오류 없음. 표본 2행 재검증, 공개 경로 미생성 확인 |
+
+테스트에는 정렬, 중복 충돌, 한쪽 환율 누락, 혼합 출처, 공휴일, 미래 날짜, 비정상 값, 중간 및 양끝 날짜 누락, 재시도 제한, 장애 후 복구, 무변경 재실행, 정정 승인, 임시 파일 오류와 교체 실패가 포함됩니다.
+
+### 실제 공개 자료 대조
+
+- 인증 없이 `GET /v2/rates?base=AUD&quotes=USD,KRW&providers=RBA&from=2026-12-17&to=2026-12-18`을 호출해 HTTP 200과 `date/base/quote/rate` 형식의 배열 4개 항목을 확인했습니다. [RBA 공식 일별 표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html)와 비교해 두 통화 모두 A$1당 금액임을 확인했습니다.
+- `.venv/bin/python -m scripts.refresh_rates --live --from 2026-12-17 --to 2026-12-18 --dry-run`으로 확장 응답 2개 발표일을 검증했습니다. 파일은 쓰지 않았습니다.
+- [RBA 통계표](https://www.rba.gov.au/statistics/tables/)의 [F11.1 CSV](https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv)를 저장소 밖 임시 경로에 받아 `FXRUSD`(A$1당 USD)와 `FXRSKW`(A$1당 KRW)를 확인했습니다. 별도 Python 대조에서 2023-01-01~2026-12-18을 `frankfurter.fetch`와 `normalise`로 읽고 CSV의 날짜별 값과 비교했습니다. 첫 발표일은 2023-01-03이며 **997개 발표일, USD 997개, KRW 997개 전부 일치**했습니다. Source: RBA 2023, 2024, 2025, 2026.
+- [RBA 과거 자료](https://www.rba.gov.au/statistics/historical-data.html)의 2018~2022년 및 2023년 이후 일별 XLS에서 단위와 주석을 확인했습니다. [Frankfurter RBA](https://frankfurter.dev/providers/rba/)는 2023년부터 제공하므로 2023년 이전 구간의 직접 대조와 소급 적재는 하지 않았습니다.
+
+### 남은 확인과 다음 단계
+
+- **소유자 확인 사항**은 실제 수치가 들어간 표본 및 환율 자료를 공개할 때의 재배포 권한입니다. [RBA 계열 설명](https://www.rba.gov.au/statistics/frequency/definitions-sources.html)에서 USD는 통상 시드니 16시 WM/Reuters 고시값이며 다른 통화도 교차 계산에 이를 사용할 수 있습니다. [RBA 이용 조건 2·3·5절](https://www.rba.gov.au/copyright/)과 [LSEG 안내](https://www.lseg.com/en/ftse-russell/benchmarks/wmr-fx-benchmarks)를 확인했으나 이 프로젝트의 재배포 허용 여부는 미확인입니다.
+- 2023~2027년 휴장일은 F11.1과 [2026년](https://www.rba.gov.au/schedules-events/bank-holidays/), [2027년](https://www.rba.gov.au/schedules-events/bank-holidays-2027.html) RBA 공지를 사용했습니다. 2028년부터는 새 달력을 확인하고 `NSW_CLOSURES`를 갱신해야 합니다.
+- 개인 설정 접근, OpenAI 호출, 브라우저 검사, 커밋, 푸시, 운영 워크플로 실행 및 배포는 하지 않았습니다.
+- **다음은 2단계**입니다. 같은 스냅샷 계약으로 한국어·영어 대시보드와 기간별 차트를 만들고, 이력이 부족한 기간은 비활성화합니다.
