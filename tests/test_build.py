@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 import pytest
 
 from scripts import build
-from scripts.rates import Pair, decode_json, write_snapshot
+from scripts.rates import Pair, RateError, decode_json, write_snapshot
 
 BASE = "https://dae-y.github.io/fx-lens/"
 
@@ -52,19 +52,23 @@ def test_production_excludes_legacy_data_and_removes_prior_demo(site):
     assert all(b"unapproved" not in (dist / name).read_bytes() for name in (*build.WEB, *build.VENDOR))
 
 
-def test_approved_path_still_requires_validated_non_fixture_provenance(site, monkeypatch):
-    # Use invented quotes in the isolated test directory, with no connection.
-    monkeypatch.setattr(build, "PUBLIC_RATES_APPROVED", True)
-    path = site / build.PUBLIC
-    day = date(2025, 12, 17)
-    values = {day: Pair(0.6, 900)}
+def test_approved_path_still_requires_validated_non_fixture_provenance(site, approved_checkout):
+    path = approved_checkout
+    day = date(2026, 12, 18)
+    values = {date(2026, 12, 17): Pair(0.6, 900), day: Pair(0.62, 899)}
     write_snapshot(path, values, "fixture", day)
-    with pytest.raises(build.RateError):
-        build.build(site, demo=False)
+    with pytest.raises(RateError):
+        build.build(site, demo=False, require_public=True)
     write_snapshot(path, values, "frankfurter", day)
     build.build(site, demo=False)
+    assert not (site / "dist/data").exists()
+    assert build.build(site, demo=False, require_public=True) == 19
+    assert build.build(site, demo=False, require_public=True, check_only=True) == 19
     assert (site / "dist" / build.PUBLIC).read_bytes() == path.read_bytes()
     assert b'data-snapshot="public"' in (site / "dist/index.html").read_bytes()
+    assert not (site / "dist" / build.DEMO).exists()
+    with pytest.raises(build.BuildError):
+        build.build(site, demo=True, require_public=True)
 
 
 def test_links_and_imports_stay_under_project_subpath(site):
@@ -107,7 +111,12 @@ def test_symlink_rejected_in_web_inputs_and_output(site):
         build.build(site, demo=True, check_only=True)
 
 
-@pytest.mark.parametrize("payload", [b"sk-" + b"X" * 36, b"//# sourceMappingURL=test.map"])
+@pytest.mark.parametrize("payload", [
+    b"sk-" + b"X" * 36, b"//# sourceMappingURL=test.map",
+    b"ghp_" + b"X" * 36, b"Authorization: Bearer synthetic-canary",
+    b'{"api_key":"synthetic-canary"}', b'{"Authorization":"Bearer synthetic-canary"}',
+    b'const apiKey = "synthetic-canary"', b'fetch("../../data/private/rates.json")',
+])
 def test_blocked_content_does_not_replace_verified_build(site, payload):
     build.build(site, demo=False)
     (site / "js/main.js").write_bytes(payload)
@@ -125,3 +134,54 @@ def test_vendor_integrity_and_output_tampering(site):
     (site / next(iter(build.VENDOR))).write_bytes(b"other version")
     with pytest.raises(build.BuildError, match="checksum"):
         build.build(site, demo=True)
+
+
+@pytest.mark.parametrize("name, original, bad", [
+    ("index.html", "./mark.svg", "/mark.svg"),
+    ("index.html", "./css/base.css", "https://other.invalid/base.css"),
+    ("css/base.css", "../vendor/", "../../vendor/"),
+    ("js/main.js", "./i18n/index.js", "./i18n/missing.js"),
+    ("js/utils/snapshot.js", "../../data/public/", "../../../data/public/"),
+])
+def test_build_rejects_broken_pages_paths(site, name, original, bad):
+    path = site / name
+    path.write_text(path.read_text("utf-8").replace(original, bad), encoding="utf-8")
+    with pytest.raises(build.BuildError):
+        build.build(site, demo=False)
+    assert not (site / "dist").exists()
+
+
+def test_public_check_rejects_contamination_and_preserves_last_build(site, approved_checkout):
+    first, last = date(2026, 12, 17), date(2026, 12, 18)
+    rates = {first: Pair(0.6, 900), last: Pair(0.62, 899)}
+    write_snapshot(approved_checkout, rates, "frankfurter", last)
+    for name in ("data/private/rates.json", build.PUBLIC, "published/data/public/brief.json"):
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"private-canary")
+    build.build(site, demo=False, require_public=True)
+    dist = site / "dist"
+    verified = (dist / build.PUBLIC).read_bytes()
+    assert all(b"private-canary" not in f.read_bytes() for f in dist.rglob("*") if f.is_file())
+    for incomplete in ({first: rates[first]}, {last: rates[last]}):
+        write_snapshot(approved_checkout, incomplete, "frankfurter", last)
+        with pytest.raises(RateError):
+            build.build(site, demo=False, require_public=True)
+        assert (dist / build.PUBLIC).read_bytes() == verified
+    approved_checkout.unlink()
+    with pytest.raises(RateError):
+        build.build(site, demo=False, require_public=True)
+    assert (dist / build.PUBLIC).read_bytes() == verified
+    write_snapshot(approved_checkout, rates, "frankfurter", last)
+    for extra in (".env", "other.zip", "data/public/brief.json", "js/main.js.map"):
+        (dist / extra).write_bytes(b"unexpected")
+        with pytest.raises(build.BuildError):
+            build.build(site, demo=False, require_public=True, check_only=True)
+        (dist / extra).unlink()
+    outside = site / "outside.json"
+    outside.write_bytes(verified)
+    for link in ("symlink_to", "hardlink_to"):
+        (dist / build.PUBLIC).unlink()
+        getattr(dist / build.PUBLIC, link)(outside)
+        with pytest.raises(build.BuildError):
+            build.build(site, demo=False, require_public=True, check_only=True)

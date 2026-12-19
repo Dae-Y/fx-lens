@@ -2,7 +2,9 @@
 
 A bilingual AUD/KRW dashboard with USD-based currency analysis, an offline demo and a separate daily rates pipeline.
 
-A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. 3단계 대시보드는 **합성 예시 데이터**로 검토할 수 있습니다. 대시보드와 오프라인 테스트에는 API 키나 개인 설정이 필요하지 않습니다.
+A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. **합성 예시 데이터**로 화면을 검토할 수 있습니다. 대시보드와 오프라인 테스트에는 API 키나 개인 설정이 필요하지 않습니다.
+
+**실측 환율 공개와 Pages 배포는 기본적으로 꺼져 있습니다.** 재배포 권한은 아직 확인되지 않았습니다. [운영 절차](#github-actions와-pages)를 먼저 확인하세요.
 
 ## 데모 미리보기
 
@@ -42,13 +44,13 @@ python3 -m venv .venv
 .venv/bin/python -m scripts.build --check
 ```
 
-현재 공개 승인된 자료가 없어 일반 빌드는 환율 없음 상태를 표시합니다. 과거 공개 파일, 비공개 수집 경로, 캐시, 데모 파일을 사용하지 않습니다. 빌드할 때 허용 목록으로 `dist/`를 새로 만들고 파일 내용과 의존성 체크섬을 검증합니다. `--check`는 기존 결과만 검사합니다. 데모로 돌아가려면 `--demo`로 다시 빌드하세요.
+일반 빌드는 환율 없음 상태를 표시합니다. 과거 공개 파일, 비공개 수집 경로, 캐시, 데모 파일을 사용하지 않습니다. 빌드할 때 허용 목록으로 `dist/`를 새로 만들고 파일 내용, 의존성 체크섬, `/fx-lens/` 아래의 HTML·JS·CSS 경로를 검증합니다. `--check`는 기존 결과만 검사합니다. 데모로 돌아가려면 `--demo`로 다시 빌드하세요. Pages 전용 `--require-public`은 승인과 최신 데이터가 모두 있어야 통과합니다.
 
 차트와 글꼴은 [Apache ECharts 6.1.0](https://github.com/apache/echarts/releases/tag/6.1.0)의 Common 빌드와 [IBM Plex Sans](https://github.com/IBM/plex)의 라틴 가변 글꼴(Fontsource 5.3.1)을 사용합니다. [Apache 라이선스](vendor/echarts-6.1.0/LICENSE), [NOTICE](vendor/echarts-6.1.0/NOTICE), [글꼴 라이선스](vendor/ibm-plex-sans-5.3.1/LICENSE)를 함께 제공합니다. 별도의 npm 설치나 외부 CDN 연결은 필요 없습니다.
 
 ## 오프라인 테스트와 이틀치 표본
 
-Python 테스트 의존성은 최초 한 번 설치합니다. JS 테스트는 Node.js 24에서 확인했습니다.
+가상환경을 만들었거나 의존성이 바뀌면 첫 줄부터 실행하세요. 워크플로 테스트에는 고정 버전 PyYAML과 Bash가 필요합니다. JS 테스트는 Node.js 24에서 확인했습니다.
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt
@@ -91,6 +93,41 @@ node --test --test-isolation=none
 
 실측 환율은 로컬 검증에 사용합니다. [계열 정의](https://www.rba.gov.au/statistics/frequency/definitions-sources.html)에 따르면 USD 계열은 통상 WM/Reuters 기준값을 사용합니다. [RBA 이용 조건 2·3·5절](https://www.rba.gov.au/copyright/)과 [LSEG의 WMR 안내](https://www.lseg.com/en/ftse-russell/benchmarks/wmr-fx-benchmarks)를 참고해 재배포 권한을 확인하기 전에는 실측 원자료와 파생 자료를 Git이나 공개 사이트에 넣지 마세요. RBA는 이 프로젝트를 보증하지 않습니다.
 
-리뷰 전 버전의 `.cache/fixtures/rates.json`과 `data/public/rates.json`은 새 CLI가 읽거나 덮어쓰지 않습니다. 기존 실측 파일이 있다면 커밋·배포 전에 공개 경로와 Git 추적 대상에서 제외하세요. 데모 화면에는 예시 데이터임을 명시합니다.
+리뷰 전 버전의 `.cache/fixtures/rates.json`과 `main` 작업 트리의 `data/public/rates.json`은 수집과 배포에 사용하지 않습니다. 기존 실측 파일이 있다면 커밋·배포 전에 공개 경로와 Git 추적 대상에서 제외하세요. 데모 화면에는 예시 데이터임을 명시합니다.
+
+## GitHub Actions와 Pages
+
+[읽기 전용 CI](.github/workflows/ci.yml)는 PR과 신뢰된 `main`의 [갱신 워크플로](.github/workflows/refresh.yml)에서 사용합니다. Python·Node.js 테스트, 합성 표본의 드라이런, 데모·일반 빌드와 각 `--check`를 실행합니다. PR에는 저장소 쓰기, 배포, OIDC 권한이나 운영 환경이 없습니다. 별도 로컬 검사에는 `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml`을 사용합니다.
+
+| 실행 경로 | 환율 갱신 | Pages |
+| --- | --- | --- |
+| PR 또는 수동 `dry-run` (기본값) | 합성 표본만 검증 | 업로드 없음 |
+| 평일 17:15 퍼스 또는 수동 `refresh` | 승인 후 변경된 환율만 `fx-data`에 기록 | 배포 활성화 시 같은 실행에서 변경된 커밋을 사용 |
+| `main` 푸시 또는 수동 `deploy` | 기존 승인본 검증, 공급자 요청 없음 | 배포 활성화 시 최신 승인본으로 빌드 |
+
+예약은 [GitHub의 UTC 기준](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)으로 `15 9 * * 1-5` 한 개입니다. 실행이 지연돼도 퍼스 17:15를 지난 가장 최근 날짜까지의 실제 RBA 발표일만 사용합니다. NSW 휴장일과 주말은 건너뜁니다. 퍼스 월요일 07:15에 해당하는 `15 23 * * 0`은 향후 주간 작업의 시각 변환만 테스트하며 예약하지 않았습니다. **2028년 전**에 [RBA 휴장일 공지](https://www.rba.gov.au/schedules-events/bank-holidays-2027.html)를 바탕으로 `scripts/rates.py`의 달력을 갱신하세요.
+
+### 소유자의 활성화 순서
+
+1. 소유자가 검토한 워크플로가 `Dae-Y/fx-lens`의 기본 브랜치 `main`에 있어야 합니다. **Settings → Rules → Rulesets**에서 `main`을 보호하고 PR 검토와 읽기 전용 CI 통과를 요구하세요. 강제 푸시와 브랜치 삭제는 차단하세요. **Settings → Actions → General**에서 GitHub 공식 Actions와 이 저장소의 재사용 워크플로를 허용하고 기본 토큰 권한은 읽기 전용으로 두세요. 포크 PR에 쓰기 권한이나 비밀값을 전달하지 마세요. 외부 키와 개인 토큰은 필요 없습니다.
+2. 두 저장소 변수를 설정하지 않은 상태에서 **Actions → Refresh and Pages → Run workflow**에서 `main`, `dry-run`을 선택하세요. [수동 실행 안내](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)에 따라 `verify` 통과와 `refresh`·`build`·`deploy` 생략을 확인하세요. 로컬에서는 아래 명령으로 합성 표본 부분을 재현할 수 있습니다.
+
+   ```bash
+   .venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run
+   ```
+
+3. **현재는 여기에서 중단합니다.** Frankfurter 경유 RBA 자료의 2023년 이후 이력, 두 통화, 파생 계산, Git 이력과 Pages 공개까지 허용되는지 확인하세요. 출처 표기만으로 재배포를 승인하지 않습니다. 권한 확인 후 [공개 결정 기록](docs/rates-publication.json)의 공급자·주소를 대조하고 `reuse_basis`에 확인 가능한 근거와 허용 범위, `approved_on`에 승인일(`YYYY-MM-DD`), `approved`에 `true`를 기록해 검토를 거치세요. 비공개 계약이나 자격증명은 넣지 마세요. 다른 공급자를 승인하려면 수집기와 검증 규칙도 별도 검토해야 합니다.
+4. 검토한 `main`에서 별도 `fx-data` 브랜치를 한 번 만드세요. 이 브랜치도 삭제와 강제 푸시를 차단하고 승인된 갱신 작업만 일반 푸시할 수 있도록 관리하세요. **Settings → Environments**에 `fx-rates`와 `github-pages`를 만들고 두 환경 모두 **Deployment branches and tags → Selected branches and tags → Branch → main**만 허용하세요. 첫 배포에는 검토자를 둘 수 있습니다. 검토자를 계속 두면 예약 실행도 승인을 기다립니다. [환경 보호 설정](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+5. **Settings → Secrets and variables → Actions → Variables → New repository variable**에서 `FX_PUBLIC_RATES_ENABLED`만 소문자 `true`로 설정하세요. 이 시점부터 **Git에 실측 자료가 공개될 수 있습니다**. 수동 `refresh`를 실행해 `fx-data`의 변경 경로가 `data/public/rates.json` 하나인지, 출처와 `as_of`가 마지막 발표일인지 확인하세요. 변동이 없으면 커밋과 자동 배포를 생략합니다.
+6. **Settings → Pages → Build and deployment → Source → GitHub Actions**를 선택하세요. 같은 저장소 변수 화면에서 `FX_PAGES_ENABLED`를 `true`로 설정한 뒤 수동 `deploy`를 실행하세요. [공식 Pages 절차](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)에 따라 읽기 전용 빌드가 검증한 `dist/`만 업로드합니다. `github-pages` 환경의 별도 작업만 `pages: write`, `id-token: write`를 받습니다.
+
+### 첫 배포 확인과 복구
+
+- **첫 확인**은 Actions의 빌드 로그 `Verified as_of`, `fx-data`의 스냅샷, [배포된 JSON](https://dae-y.github.io/fx-lens/data/public/rates.json)의 `as_of`와 마지막 행 날짜, [화면](https://dae-y.github.io/fx-lens/)의 기준일을 대조하는 것입니다. `origin=frankfurter`, `provider=RBA`와 출처를 확인하세요. 데모 표시가 있거나 날짜가 다르면 배포 성공으로 간주하지 마세요.
+- **데이터 경로**는 `published/`에 따로 체크아웃한 `fx-data`의 공개 폴더입니다. [공개 수집기](scripts/public_rates.py)는 승인 후 공급자에서 직접 받아 기존 발표일 5개를 대조하고 환율 파일만 교체합니다. 다른 공개 파일은 건드리지 않습니다. 비공개 수집본을 옮기거나 데모로 대체하지 마세요.
+- **동시 실행**은 갱신부터 배포까지 직렬화합니다. 기록 직전과 업로드 직전에 코드와 데이터의 최신 커밋을 대조합니다. [기본 동시 실행 규칙](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)에 따라 대기 중이던 실행이 더 새 요청으로 교체될 수 있습니다. 갱신이 누락되면 최신 `main`에서 수동 `refresh`를 실행하세요. [기본 토큰으로 만든 푸시](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)에 의존하지 않고 같은 실행에서 검증한 커밋을 배포합니다.
+- **공급자 지연·장애·누락**이면 기존 스냅샷과 배포를 유지합니다. 원표와 휴장일을 확인한 뒤 새 `refresh`를 실행하세요. 정정은 자동 수용하지 않습니다. 기존 스냅샷 자체가 손상됐거나 값이 정정됐다면 공식 발표와 대조한 복구본을 `fx-data` 대상 검토 PR로 반영한 뒤 재검증하세요. 쓰기가 거절되면 보호 규칙을 유지하고 승인된 데이터 브랜치 절차나 검토 PR을 이용하세요.
+- **빌드·배포만 실패**했다면 `fx-data`에 최신 검증본이 있는지 확인하고 원인을 해결한 뒤 새 `deploy`를 실행하세요. 이전 실행의 산출물은 재사용하지 않습니다. 승인을 철회할 때는 두 변수를 `false`로 바꾸고 대기·실행 중인 작업도 취소하세요. 기존 사이트와 Git 이력은 별도로 처리해야 합니다.
+- 공개 저장소는 **60일간 활동이 없으면** 예약이 비활성화될 수 있습니다. [워크플로 다시 켜기](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)에 따라 **Actions → Refresh and Pages → Enable workflow**를 선택하고 승인 상태와 마지막 발표일을 다시 확인하세요.
 
 검증 범위와 남은 작업은 [진행 기록](docs/PROGRESS.md)에 정리했습니다.

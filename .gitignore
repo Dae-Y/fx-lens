@@ -34,6 +34,8 @@ build/
 .local/
 data/raw/
 data/private/
+# Separate checkout of the owner-approved fx-data branch
+/published/
 *.tmp
 *.bak
 *.swp

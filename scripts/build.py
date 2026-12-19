@@ -4,14 +4,16 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zoneinfo import ZoneInfo
+from urllib.parse import urljoin
 
 from . import key_guard
 from .demo_rates import demo_rates
-from .rates import RateError, read_snapshot, snapshot
+from .public_rates import PERTH, PUBLIC, public_rates
+from .rates import RateError, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = (
@@ -28,9 +30,12 @@ VENDOR = {
     "vendor/ibm-plex-sans-5.3.1/LICENSE": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
 }
 DEMO = "data/demo-rates.json"
-PUBLIC = "data/public/rates.json"
-# No redistribution rights have been confirmed. Ignore even legacy public files.
-PUBLIC_RATES_APPROVED = False
+PAGES_BASE = "https://dae-y.github.io/fx-lens/"
+BLOCKED = re.compile(
+    rb"sourceMappingURL|data/private/|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
+    rb"""|(?i:authorization['"]?\s*[:=]\s*['"]?(?:bearer|basic)\s+\S+"""
+    rb"""|(?:api[_-]?key|access[_-]?token)['"]?\s*[:=]\s*['"][^'"]+)"""
+)
 
 
 class BuildError(ValueError):
@@ -43,12 +48,14 @@ def regular_file(root: Path, name: str) -> Path:
         path = path / part
         if part.startswith(".") or path.is_symlink():
             raise BuildError("Unsafe asset path.")
-    if not path.is_file():
+    if not path.is_file() or path.stat().st_nlink != 1:
         raise BuildError("Missing web asset.")
     return path
 
 
-def assets(root: Path, demo: bool) -> dict[str, bytes]:
+def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, bytes]:
+    if require_public and demo:
+        raise BuildError("A demo cannot be deployed.")
     files = {name: regular_file(root, name).read_bytes() for name in (*WEB, *VENDOR)}
     for name, digest in VENDOR.items():
         if hashlib.sha256(files[name]).hexdigest() != digest:
@@ -58,9 +65,8 @@ def assets(root: Path, demo: bool) -> dict[str, bytes]:
     if demo:
         files[DEMO] = demo_rates()
         mode = "demo"
-    elif PUBLIC_RATES_APPROVED and (root / PUBLIC).exists():
-        path = regular_file(root, PUBLIC)
-        rates = read_snapshot(path, "frankfurter", datetime.now(ZoneInfo("Australia/Sydney")).date())
+    elif require_public:
+        rates = public_rates(root, datetime.now(PERTH))
         # Only serialise the validated values, never a second read of the source.
         files[PUBLIC] = (json.dumps(snapshot(rates, "frankfurter"), indent=2) + "\n").encode("utf-8")
         mode = "public"
@@ -83,10 +89,43 @@ def list_files(folder: Path, allowed: set[str]) -> set[str]:
             raise BuildError("Unexpected hidden file or symlink in output.")
         if path.is_dir() and name in directories:
             continue
-        if name not in allowed or not path.is_file():
+        if name not in allowed or not path.is_file() or path.stat().st_nlink != 1:
             raise BuildError("Unexpected entry in output.")
         found.add(name)
     return found
+
+
+def check_paths(files: dict[str, bytes]) -> None:
+    """Follow the site's static HTML, CSS and module references from /fx-lens/."""
+    pending = ["index.html"]
+    visited = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        if name not in WEB:
+            continue
+        source = files[name].decode("utf-8")
+        if name.endswith(".js"):
+            targets = re.findall(r"""(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\bnew URL\(\s*)['"]([^'"]+)""", source)
+        elif name.endswith(".css"):
+            targets = re.findall(r"""(?:url\(\s*|@import\s+)['"]?([^'")\s]+)""", source, re.I)
+        else:
+            targets = re.findall(r"""\b(?:src|href)\s*=\s*['"]?([^'"\s>]+)""", source, re.I)
+        for target in targets:
+            url = urljoin(PAGES_BASE + name, target)
+            if not target.startswith(("./", "../")) or not url.startswith(PAGES_BASE):
+                raise BuildError("Asset leaves the project subpath.")
+            asset = url.removeprefix(PAGES_BASE)
+            # The shared loader declares both modes but only requests the selected one.
+            if name == "js/utils/snapshot.js" and asset in {PUBLIC, DEMO} and asset not in files:
+                continue
+            if asset not in files:
+                raise BuildError("Unresolved asset reference.")
+            pending.append(asset)
+    if any(name not in visited and Path(name).name not in {"LICENSE", "NOTICE"} for name in files):
+        raise BuildError("Unreachable site asset.")
 
 
 def check(folder: Path, expected: dict[str, bytes]) -> None:
@@ -95,15 +134,16 @@ def check(folder: Path, expected: dict[str, bytes]) -> None:
     for name, content in expected.items():
         key_guard.check_name(name.encode())
         raw = (folder / name).read_bytes()
-        if key_guard.SECRET.search(raw) or key_guard.ASSIGN.search(raw) or b"sourceMappingURL" in raw:
+        if key_guard.SECRET.search(raw) or key_guard.ASSIGN.search(raw) or BLOCKED.search(raw):
             raise BuildError("Blocked content in output.")
         if raw != content:
             raise BuildError("Output differs from the validated build.")
+    check_paths(expected)
 
 
-def build(root: Path, demo: bool, check_only: bool = False) -> int:
+def build(root: Path, demo: bool, check_only: bool = False, *, require_public: bool = False) -> int:
     output = root / "dist"
-    files = assets(root, demo)
+    files = assets(root, demo, require_public)
     if not check_only:
         if output.is_symlink() or output.exists():
             # Preserve unrelated files rather than deleting an unknown directory.
@@ -130,16 +170,18 @@ def build(root: Path, demo: bool, check_only: bool = False) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demo", action="store_true", help="Include the deterministic demo.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="Include the deterministic demo.")
+    mode.add_argument("--require-public", action="store_true", help="Require approved, current fx-data rates.")
     parser.add_argument("--check", action="store_true", help="Verify dist without writing.")
     args = parser.parse_args()
     try:
-        count = build(ROOT, args.demo, args.check)
-    except (BuildError, RateError, key_guard.Blocked, OSError):
+        count = build(ROOT, args.demo, args.check, require_public=args.require_public)
+    except (BuildError, RateError, key_guard.Blocked, OSError, UnicodeError):
         print("Site check failed. Verify inputs, dependencies and the dist allowlist.")
         return 1
-    mode = "demo" if args.demo else "production"
-    print(f"Verified dist/ ({mode}, {count} files).")
+    label = "demo" if args.demo else "public" if args.require_public else "production"
+    print(f"Verified dist/ ({label}, {count} files).")
     return 0
 
 

@@ -1,5 +1,49 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 4단계 커밋 전 재검토
+
+4단계 변경 14개 파일을 검토했습니다. JSON의 따옴표로 감싼 자격증명 필드도 빌드 검사에서 차단하도록 수정하고 합성 문자열 회귀 테스트 2건을 추가했습니다. 저장·업로드 직전에는 원격 브랜치와 로컬 커밋 조회의 성공 여부를 각각 확인합니다. 두 조회가 함께 실패해 빈 문자열끼리 일치하는 경우도 차단했습니다.
+
+아래 4단계 검증 명령을 재실행했습니다. `.venv/bin/python -m pytest -q` 156건, `node --test` 2개 파일, `node --test --test-isolation=none` 30건, `node --check`, 일반·데모 빌드와 각 `--check`(18개·19개), 의존성 검사, 표본 드라이런, actionlint 1.7.12, 공백·인덱스·이력 검사 통과. 임시 경로에서 추적 파일 정책 7개 조건과 모의 브랜치 조회 5개 조건을 재검증했습니다. 공개 승인과 배포용 빌드는 설정대로 차단됐습니다. 실측 RBA 조회와 GitHub 실행·배포는 하지 않았습니다. 다음 작업은 4B 공개 공급자 검토입니다.
+
+## 2026-12-19 (퍼스) · 4단계 로컬 검증 완료, 미커밋
+
+### 3단계 로컬 커밋
+
+화면 승인 후 아래 날짜 조정까지 포함한 19개 파일만 `393e05988098be9a142972ace9ded712ca927e52` (`feat: add currency attribution, exchange scenarios and historical analysis`)로 커밋했습니다. 커밋 직전 `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`와 `python3 scripts/key_guard.py history`를 확인했습니다. 커밋 후 이력 검사도 통과했습니다. 기존 ZIP은 미추적 상태로 보존했습니다.
+
+### 4단계 구현
+
+- `.github/workflows/ci.yml`은 PR과 재사용 호출에서만 읽기 전용으로 동작합니다. `.github/workflows/refresh.yml`은 원본 저장소 `main`의 푸시, 평일 09:15 UTC 예약과 수동 실행을 처리합니다. 기본 수동 모드는 합성 표본만 검증하는 `dry-run`입니다.
+- `main` 보호 규칙을 유지하기 위해 별도 `fx-data` 브랜치를 선택했습니다. 소유자가 승인한 뒤 준비할 브랜치이며 이번 작업에서 만들지 않았습니다. `.gitignore`에 별도 체크아웃인 `/published/`를 추가했습니다. 쓰기 작업만 `contents: write`를 받아 `data/public/rates.json`의 변경분만 일반 푸시하도록 구성했습니다. 최신 코드와 데이터 커밋을 재확인하고 갱신·빌드·배포를 직렬화합니다.
+- `scripts/refresh_rates.py`의 메모리 내 검증과 병합을 `scripts/public_rates.py`에서 재사용합니다. 공개 수집과 배포에는 [승인 기록](rates-publication.json) 및 소유자 설정이 필요합니다. 현재 승인은 꺼져 있습니다. 비공개 자료나 기존 로컬 공개 파일을 입력으로 쓰지 않습니다.
+- `scripts/build.py`의 `--require-public`은 검증된 최초 발표일부터 마지막 기한이 지난 발표일까지 확인합니다. 승인 누락, 오래된 자료, 링크, 예상 밖 파일, 자격증명 패턴, 깨진 상대 경로가 있으면 배포를 중단합니다. 읽기 권한으로 만든 `dist/`만 업로드하고 같은 실행·시도에 해당하는 아티팩트를 별도 `github-pages` 환경에서 배포하도록 구성했습니다.
+- [GitHub Pages 공식 문서](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)와 [일정 규칙](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)을 확인했습니다. 인증 없이 공식 GitHub API의 릴리스·태그를 조회하고 해당 커밋의 `action.yml`을 대조했습니다. [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1), [setup-python v7.1.0](https://github.com/actions/setup-python/releases/tag/v7.1.0), [setup-node v7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0), [configure-pages v6.0.0](https://github.com/actions/configure-pages/releases/tag/v6.0.0), [upload-pages-artifact v5.0.1](https://github.com/actions/upload-pages-artifact/releases/tag/v5.0.1), [deploy-pages v5.0.1](https://github.com/actions/deploy-pages/releases/tag/v5.0.1)을 전체 SHA로 고정했습니다. 업로드 작업 내부의 [upload-artifact](https://github.com/actions/upload-artifact/commit/043fb46d1a93c77aae656e7c1c64a875d1fc6a0a)도 고정돼 있습니다.
+- `requirements.txt`에 테스트용 PyYAML을 고정하고 `tests/conftest.py`, `tests/test_build.py`, `tests/test_public_rates.py`, `tests/test_workflows.py`에 합성 표본과 오프라인 검사를 추가했습니다. [README](../README.md#github-actions와-pages)에 저장소 설정, 드라이런, 최초 배포 대조 및 복구 방법을 기록했습니다.
+
+### 4단계 로컬 검증
+
+| 명령 또는 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pip --isolated install --disable-pip-version-check --no-index --no-cache-dir --no-deps --only-binary=:all: -r requirements.txt`, `.venv/bin/python -m pip --isolated --no-cache-dir check` | PyYAML 6.0.5 설치 후 고정된 6개 버전 일치, 의존성 충돌 없음 |
+| `.venv/bin/python -m pytest -q` | 154건 통과. YAML, 두 시각의 퍼스 변환, 작업별 권한, 실행 조건, 실패·무변경 분기, 휴장일과 정정, 공개 파일 검사 포함 |
+| `node --test`, `node --test --test-isolation=none` | 2개 파일, 30건 통과 |
+| `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run` | 합성 표본 2행, 기준일 2026-12-18, 저장 없음 |
+| `.venv/bin/python -m scripts.build`, `.venv/bin/python -m scripts.build --check` | 일반 18개 파일 통과, 환율 파일 없음 |
+| `.venv/bin/python -m scripts.build --demo`, `.venv/bin/python -m scripts.build --demo --check` | 데모 19개 파일 통과. 마지막 로컬 빌드는 데모 |
+| `.venv/bin/python -m scripts.public_rates --check-approval`, `.venv/bin/python -m scripts.build --require-public --check` | 현 설정에서 두 명령 모두 의도대로 종료 코드 1로 차단. 승인 경로 성공 사례는 임시 디렉터리 안의 합성 자료 19개 파일로만 확인 |
+| `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml` | 공식 배포 파일의 SHA-256을 대조한 임시 actionlint 1.7.12에서 통과. Bash 구문도 테스트에서 검사 |
+| `git check-ignore -v --no-index published/data/public/rates.json data/private/rates.json .cache/ .env .venv/ dist/` | 6개 경로 제외 확인. 별도 임시 Git 저장소에서 공개 폴더만 선택한 첫 파일 추가 검사 통과, 커밋·원격 없음 |
+| `git diff --check`, `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history` | 공백·인덱스·이력 검사 통과. 스테이징 파일과 무시 대상 추적 파일 없음. 4단계 작업 파일은 별도 패턴 검사 |
+
+초기 `actionlint`에서 `queue: max`가 지원되지 않아 기본 대기열과 `cancel-in-progress: false`를 사용했습니다. 대기 요청이 새 요청으로 교체되면 수동 재실행할 수 있습니다. 이전 승인 상수에 의존한 테스트를 새 승인 기록 검증으로 바꿨고, 하드 링크 테스트에서는 입력과 출력의 차단을 구분하도록 외부 복사본을 연결했습니다.
+
+최종 검토에서 일괄 데이터 차단 규칙이 복구 PR까지 막는 문제를 수정했습니다. 임시 Git 저장소에서 CI의 추적 파일 검사를 7가지 조건으로 실행했습니다. `fx-data` 대상 PR의 `data/public/rates.json`만 예외로 허용하고, `main`에 들어가는 데이터와 ZIP·비공개·빌드·중첩 체크아웃 파일을 차단하는지 확인했습니다.
+
+### 남은 작업
+
+**GitHub 실행과 실제 배포는 미검증입니다.** 실측 조회, 개인 설정 접근, 모델 호출, 브라우저·스크린샷, 원격 변경, 푸시, 4단계 스테이징·커밋은 하지 않았습니다. RBA 및 WM/Reuters 재배포 허용 근거가 확보되기 전에는 두 저장소 변수를 비활성 상태로 유지하세요. 소유자의 다음 확인은 4단계 검토 후 GitHub의 `dry-run`입니다. 실제 공개는 권한 확인 및 별도 활성화 후 첫 기준일 대조가 필요합니다. 2028년부터는 RBA 달력 보강이 필요합니다. 다음 개발 단계는 5단계 주간 출처 목록이며 아직 시작하지 않았습니다.
+
 ## 2026-12-19 (퍼스) · 3단계 화면 승인 및 커밋 전 최종 확인
 
 소유자가 계산 결과와 화면을 승인했습니다. 환율 변동 분석 패널에서만 기간을 `2026.11.18 → 2026.12.18` 또는 `18/11/2026 → 18/12/2026`으로 표시합니다. 화면 읽기 도구에는 시작일과 종료일을 문장으로 제공하며 백분위와 다른 영역의 날짜 형식은 유지했습니다.

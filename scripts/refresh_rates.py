@@ -7,16 +7,39 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import frankfurter
-from .rates import RateError, parse_day, read_snapshot, sessions, write_snapshot
+from .rates import RateError, Rates, parse_day, read_snapshot, sessions, write_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
+HISTORY_START = date(2023, 1, 1)
 OVERLAP = 5  # Count published sessions, not calendar days.
+
+
+def collect(previous: Rates, today: date, *, start: date | None = None,
+            end: date | None = None, fixture: Path | None = None,
+            revisions: tuple[date, ...] = ()) -> tuple[Rates, set[date]]:
+    """Validate the overlap and merge in memory, independent of storage."""
+    end = end or today
+    if previous:
+        overlap_start = sorted(previous)[-OVERLAP:][0]
+        start = start or overlap_start
+        if start > overlap_start or end < max(previous):
+            raise RateError("Requested range would skip the required overlap.")
+    if start is None:
+        start = HISTORY_START
+    expected = sessions(start, end, today)
+    raw = fixture.read_bytes() if fixture else frankfurter.fetch(start, end)
+    incoming = frankfurter.normalise(raw, expected)
+
+    changed = {day for day in previous.keys() & incoming.keys() if previous[day] != incoming[day]}
+    if changed != set(revisions):
+        dates = ", ".join(map(str, sorted(changed)))
+        raise RateError(f"Review revisions before accepting. Changed dates: {dates or 'none'}.")
+    return previous | incoming, changed
 
 
 def refresh(args: argparse.Namespace, today: date) -> None:
     if args.fixture:
         origin = "fixture"
-        # Keep the new synthetic sample separate from any old two-day cache.
         path = ROOT / ".cache/fixtures/demo-rates.json"
     else:
         origin = "frankfurter"
@@ -25,24 +48,8 @@ def refresh(args: argparse.Namespace, today: date) -> None:
     if any(part.is_symlink() for part in (path.parent.parent, path.parent, path)):
         raise RateError("Snapshot path must not contain symlinks.")
     previous = read_snapshot(path, origin, today) if path.exists() else {}
-    start = args.start
-    end = args.end or today
-    if previous:
-        overlap_start = sorted(previous)[-OVERLAP:][0]
-        start = start or overlap_start
-        if start > overlap_start or end < max(previous):
-            raise RateError("Requested range would skip the required overlap.")
-    if start is None:
-        start = date(2023, 1, 1)
-    expected = sessions(start, end, today)
-    raw = args.fixture.read_bytes() if args.fixture else frankfurter.fetch(start, end)
-    incoming = frankfurter.normalise(raw, expected)
-
-    changed = {day for day in previous.keys() & incoming.keys() if previous[day] != incoming[day]}
-    dates = ", ".join(map(str, sorted(changed)))
-    if changed != set(args.accept_revision):
-        raise RateError(f"Review revisions before accepting. Changed dates: {dates or 'none'}.")
-    merged = previous | incoming
+    merged, changed = collect(previous, today, start=args.start, end=args.end,
+                              fixture=args.fixture, revisions=tuple(args.accept_revision))
     if args.dry_run:
         status = "dry run"
     elif merged == previous:
@@ -52,7 +59,7 @@ def refresh(args: argparse.Namespace, today: date) -> None:
         status = "saved"
     print(f"{origin} ({status}): {len(merged)} sessions, as of {max(merged)}.")
     if changed:
-        print(f"Revisions: {dates}.")
+        print(f"Revisions: {', '.join(map(str, sorted(changed)))}.")
 
 
 def main(argv: list[str] | None = None) -> int:

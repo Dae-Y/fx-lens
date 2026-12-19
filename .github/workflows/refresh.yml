@@ -1,0 +1,181 @@
+name: Refresh and Pages
+
+"on":
+  push:
+    branches: [main]
+  schedule:
+    - cron: '15 9 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Dry run uses fixtures only. Refresh writes approved rates. Deploy uses existing rates.
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, refresh, deploy]
+
+permissions: {}
+
+# Serialise the whole write/build/deploy sequence, including human pushes.
+concurrency:
+  group: fx-lens-${{ inputs.mode == 'dry-run' && github.run_id || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'schedule' ||
+       (github.event.schedule == '15 9 * * 1-5' && vars.FX_PUBLIC_RATES_ENABLED == 'true'))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  refresh:
+    needs: verify
+    if: >-
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      vars.FX_PUBLIC_RATES_ENABLED == 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '15 9 * * 1-5') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'refresh'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: fx-rates
+    permissions:
+      contents: write
+    outputs:
+      data_sha: ${{ steps.persist.outputs.data_sha }}
+      changed: ${{ steps.persist.outputs.changed }}
+    env:
+      FX_PUBLIC_RATES_ENABLED: ${{ vars.FX_PUBLIC_RATES_ENABLED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Require the tested main and documented reuse rights
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m scripts.public_rates --check-approval
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: data
+        with:
+          ref: refs/heads/fx-data
+          path: published
+          sparse-checkout: /data/public/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Validate and refresh the public snapshot
+        run: python3 -m scripts.public_rates --refresh
+      - name: Review the single allowed change
+        working-directory: published
+        run: |
+          git add -- data/public/rates.json
+          git diff --cached --name-only
+          git diff --cached --check
+          python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" check
+          python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" history
+          if ! git diff --cached --quiet; then
+            test "$(git diff --cached --name-only)" = data/public/rates.json
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "data: refresh approved daily rates"
+          fi
+      - name: Check main again and fast-forward fx-data only
+        id: persist
+        working-directory: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.data.outputs.commit }}
+        run: |
+          main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          data_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fx-data" --jq .object.sha)
+          test "$main_tip" = "$GITHUB_SHA"
+          test -n "$BASE_SHA"
+          test "$data_tip" = "$BASE_SHA"
+          sha=$(git rev-parse HEAD)
+          changed=false
+          if [ "$sha" != "$BASE_SHA" ]; then
+            git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+              push origin HEAD:refs/heads/fx-data
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "data_sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [verify, refresh]
+    # Explicitly allow just two read-only paths when the writer was skipped.
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      vars.FX_PUBLIC_RATES_ENABLED == 'true' && vars.FX_PAGES_ENABLED == 'true' &&
+      ((needs.refresh.result == 'success' && needs.refresh.outputs.changed == 'true' &&
+        needs.refresh.outputs.data_sha != '') ||
+       (needs.refresh.result == 'skipped' &&
+        (github.event_name == 'push' ||
+         (github.event_name == 'workflow_dispatch' && inputs.mode == 'deploy'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pages: read
+    env:
+      FX_PUBLIC_RATES_ENABLED: ${{ vars.FX_PUBLIC_RATES_ENABLED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require documented reuse rights
+        run: python3 -m scripts.public_rates --check-approval
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.refresh.outputs.data_sha || 'refs/heads/fx-data' }}
+          path: published
+          sparse-checkout: /data/public/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        with:
+          enablement: false
+      - name: Build only with complete approved public rates
+        run: |
+          python3 -m scripts.build --require-public
+          python3 -m scripts.build --require-public --check
+          python3 -c "import json; print('Verified as_of', json.load(open('dist/data/public/rates.json'))['as_of'])"
+      - name: Reject superseded code or data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          data_tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fx-data" --jq .object.sha)
+          checkout_sha=$(git -C published rev-parse HEAD)
+          test "$main_tip" = "$GITHUB_SHA"
+          test -n "$checkout_sha"
+          test "$data_tip" = "$checkout_sha"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: false
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      vars.FX_PUBLIC_RATES_ENABLED == 'true' && vars.FX_PAGES_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
