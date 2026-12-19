@@ -4,7 +4,7 @@ A bilingual AUD/KRW dashboard with USD-based currency analysis, an offline demo 
 
 A$1의 원화 가치가 얼마나 바뀌었는지, 호주 달러와 원화의 움직임이 각각 얼마를 더하거나 뺐는지 한국어와 호주 영어로 확인합니다. 로컬에서 **BNM 실측 환율**과 **합성 예시 데이터**를 따로 검토할 수 있습니다. 두 모드 모두 API 키나 개인 설정이 필요 없습니다.
 
-**실측 환율 공개와 Pages 배포는 꺼져 있습니다.** 공개 공급자 후보는 말레이시아 중앙은행(BNM)입니다. 소유자가 공개 범위와 이용 조건을 검토한 뒤 [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)를 따르세요.
+**BNM 파생 환율의 공개 범위가 승인됐습니다.** 실측 자료 갱신과 Pages 배포는 모두 꺼져 있습니다. [공개 결정 기록](docs/rates-publication.json)과 [첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)를 참고하세요.
 
 ## BNM 실측 환율 로컬 미리보기
 
@@ -94,7 +94,7 @@ node --test --test-isolation=none
 
 같은 날짜의 `rate_type=middle` 한 행에서 `AUD/USD = AUD ÷ USD`, `USD/KRW = USD ÷ KRW`, `AUD/KRW = AUD ÷ KRW`를 50자리 정밀도의 `Decimal`로 계산합니다. 완성된 두 AUD 환율만 스냅샷의 숫자 형식으로 변환하고, 대시보드의 `AUD/KRW ÷ AUD/USD`를 원본의 `USD ÷ KRW`와 대조합니다. 매수·매도 행은 날짜 누락 검사에 활용하며 환율을 채우는 데 쓰지 않습니다.
 
-[공개 결정 기록](docs/rates-publication.json)의 `coverage_start`는 조회 시작일 제안값인 `2015-01-01`입니다. 스냅샷의 같은 이름 필드에는 실제 첫 관측일을 기록합니다. `session_dates_sha256`은 조회 시작일부터 `reviewed_through`까지의 관측일만 오름차순으로 정렬해 각 `YYYY-MM-DD` 뒤에 LF를 붙인 뒤 계산한 SHA-256입니다. 이 구간은 하루치 행이 통째로 사라져도 감지합니다. 이후 날짜는 계속 추가할 수 있습니다.
+[공개 결정 기록](docs/rates-publication.json)의 `coverage_start`는 승인된 조회 시작일인 `2015-01-01`입니다. 스냅샷의 같은 이름 필드에는 실제 첫 관측일을 기록합니다. `session_dates_sha256`은 조회 시작일부터 `reviewed_through`까지의 관측일만 오름차순으로 정렬해 각 `YYYY-MM-DD` 뒤에 LF를 붙인 뒤 계산한 SHA-256입니다. 이 구간은 하루치 행이 통째로 사라져도 감지합니다. 이후 날짜는 계속 추가할 수 있습니다.
 
 더 오래된 이력을 검토할 때는 위 실측 명령의 `--from`을 앞당기세요. 원본과 대조한 뒤 조회 시작일, 검증한 마지막 관측일과 명령에 출력된 날짜 해시를 함께 갱신하고 공개 범위를 다시 승인합니다. 기존 관측일과 값은 모두 보존해야 합니다. `ALL`에는 확장한 기간도 자동으로 포함됩니다.
 
@@ -118,7 +118,7 @@ node --test --test-isolation=none
 | 필드 | 의미 |
 | --- | --- |
 | `schema_version` | 정수 `1` |
-| `origin`, `provider` | 공개 후보는 `bnm`과 `BNM`, 비공개는 `frankfurter`와 `RBA`, 예시는 `fixture`와 `synthetic` |
+| `origin`, `provider` | 공개용은 `bnm`과 `BNM`, 비공개는 `frankfurter`와 `RBA`, 예시는 `fixture`와 `synthetic` |
 | `source_url`, `attribution` | BNM은 말레이시아 정부 카탈로그, BNM 출처, CC BY 4.0 링크와 FX Lens가 교차환율을 계산했다는 설명, RBA는 [일별 환율표](https://www.rba.gov.au/statistics/frequency/exchange-rates.html) 주소와 연도별 출처, 예시는 `null`과 `Synthetic demo data` |
 | `coverage_start`, `as_of` | 첫 행과 마지막 행의 날짜 `YYYY-MM-DD`. 저장된 범위와 행을 대조해 앞뒤 누락을 검사합니다. |
 | `rows[]` | 오름차순으로 정렬한 고유 발표일 `date`, A$1당 미국 달러 `aud_usd`와 원화 `aud_krw` |
@@ -126,6 +126,10 @@ node --test --test-isolation=none
 같은 공급자와 발표일의 값만 짝지으며 휴장일을 보간하지 않습니다. USD 1달러당 원화는 필요할 때 `aud_krw / aud_usd`로 계산합니다. 이 교차환율은 FX Lens의 계산값입니다. 참고 환율에는 환전 마진과 수수료가 포함되지 않습니다.
 
 ## 공개 범위
+
+2026년 12월 19일(퍼스)에 소유자가 [Bank Negara Malaysia의 Daily Exchange Rates (1200)](https://data.gov.my/data-catalogue/exchangerates_daily_1200)에서 계산한 AUD/USD·AUD/KRW의 공개를 승인했습니다. 2015-01-01부터 정오 중간환율(`middle`)만 사용합니다.
+
+`fx-data`는 빈 독립 커밋으로 시작합니다. 첫 갱신부터 날짜별 검증값, 출처와 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 링크, FX Lens의 계산 설명을 담은 `data/public/rates.json` 한 파일만 허용합니다. 원본 CSV, RBA 관측값, 비공개 파일, 자격증명, 예시·미리보기와 앱 코드는 이 브랜치에서 제외합니다.
 
 RBA 실측 환율은 로컬 검증에만 사용합니다. [계열 정의](https://www.rba.gov.au/statistics/frequency/definitions-sources.html)에 따르면 USD 계열은 통상 WM/Reuters 기준값을 사용합니다. [RBA 이용 조건 2·3·5절](https://www.rba.gov.au/copyright/)과 [LSEG의 WMR 안내](https://www.lseg.com/en/ftse-russell/benchmarks/wmr-fx-benchmarks)를 참고해 재배포 권한을 확인하기 전에는 해당 원자료와 파생 자료를 Git이나 공개 사이트에 넣지 마세요. RBA는 이 프로젝트를 보증하지 않습니다.
 
@@ -145,10 +149,10 @@ RBA 실측 환율은 로컬 검증에만 사용합니다. [계열 정의](https:
 
 ### 소유자의 활성화 순서
 
-[첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)에 초기 푸시, 수동 드라이런, 승인, 브랜치·환경 보호, 첫 데이터 대조와 롤백 명령을 정리했습니다. [공개 결정 기록](docs/rates-publication.json)은 미승인 상태입니다. 미리보기 검토와 공개 승인을 구분합니다.
+[첫 배포 체크리스트](docs/FIRST_DEPLOYMENT.ko.md)에 초기 푸시, 수동 드라이런, 승인, 브랜치·환경 보호, 첫 데이터 대조와 롤백 명령을 정리했습니다. [공개 결정 기록](docs/rates-publication.json)만으로는 수집이나 배포가 시작되지 않습니다.
 
 1. 두 저장소 변수를 끄고 검토한 코드를 `main`에 반영한 뒤 수동 `dry-run`을 확인합니다.
-2. 실측 공개를 승인한 뒤에만 승인 기록과 `fx-data`를 준비합니다. `fx-rates`와 `github-pages` 환경은 `main` 브랜치로 제한합니다.
+2. 승인 기록과 `fx-data`의 파일 목록을 확인합니다. `fx-rates`와 `github-pages` 환경은 `main` 브랜치로 제한합니다.
 3. `FX_PUBLIC_RATES_ENABLED=true`만 설정하고 `refresh`로 첫 공개 파일을 확인합니다. 이때부터 Git에 실측 데이터가 공개될 수 있습니다.
 4. 사이트 공개 승인 후 [Pages 소스](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)를 **GitHub Actions**로 지정하고 `FX_PAGES_ENABLED=true`를 추가한 뒤 수동 `deploy`를 실행합니다. 두 변수 모두 소문자 `true`만 허용합니다.
 

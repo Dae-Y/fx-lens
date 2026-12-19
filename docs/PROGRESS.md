@@ -1,5 +1,31 @@
 # FX Lens 진행 기록
 
+## 2026-12-19 (퍼스) · 4C 공개 범위 승인과 데이터 브랜치 준비
+
+소유자 승인에 따라 [공개 기록](rates-publication.json)의 `approved`를 `true`, `approved_on`을 `2026-12-19`로 바꿨습니다. 조회 시작일 `2015-01-01`, 검증 종료일 `2026-12-18`, 관측일 해시와 이용 근거는 그대로입니다. [BNM 공식 카탈로그](https://data.gov.my/data-catalogue/exchangerates_daily_1200)의 정오 `middle` 정의와 [CC BY 4.0 표시 조건](https://creativecommons.org/licenses/by/4.0/legalcode.en#s3a)을 확인했습니다. JSON과 한·영 화면에 BNM·data.gov.my 출처, 원본과 라이선스 링크, FX Lens의 계산 설명이 있습니다.
+
+### 원격 확인
+
+- `gh api`로 기존 `main`의 `1bc423e` [푸시](https://github.com/Dae-Y/fx-lens/actions/runs/50453061246)와 [수동 드라이런](https://github.com/Dae-Y/fx-lens/actions/runs/50453124214)을 확인했습니다. 각각 `verify / test` 성공, `refresh`·`build`·`deploy` 생략, 아티팩트 0개입니다.
+- `fx-rates`와 `github-pages`의 환경 설정 및 `deployment-branch-policies`를 대조했습니다. 각각 브랜치 `main` 한 규칙만 있고 태그와 필수 검토자는 없습니다. `FX_PUBLIC_RATES_ENABLED=false`, `FX_PAGES_ENABLED=false`, `has_pages=false`입니다. 환경·변수·Pages와 워크플로 파일을 변경하지 않았습니다.
+- 기존 초기화 명령은 `main`의 앱과 이력까지 복사하므로 [체크리스트](FIRST_DEPLOYMENT.ko.md)를 수정했습니다. `git fetch --no-tags origin`과 `git ls-remote --heads origin refs/heads/fx-data`로 기존 브랜치가 없음을 확인한 뒤 `git worktree add --orphan -b fx-data`, `git commit --allow-empty`, `git push origin refs/heads/fx-data:refs/heads/fx-data`를 사용했습니다. [초기 커밋](https://github.com/Dae-Y/fx-lens/commit/74a6b2974eb71439493f16485529656b1fa308c0)은 부모와 파일이 없습니다. 원격 커밋 API도 변경 파일 0개입니다. 빈 트리 조회 API가 404를 반환해 별도 임시 저장소에서 원격을 다시 가져왔습니다. `git rev-list --count HEAD` 1개, `git ls-tree -r --name-only HEAD` 0개, `git fsck --full --no-reflogs`와 두 가드 통과입니다.
+- [보호 규칙](https://github.com/Dae-Y/fx-lens/rules/29971805)은 `refs/heads/fx-data`에만 적용했습니다. 삭제와 강제 푸시를 차단하며 우회 대상은 없습니다. `main`의 기존 보호와 Actions 설정은 유지했습니다. `main`의 PR·필수 검사 강제와 저장소 전체의 액션 SHA 고정 강제는 꺼져 있습니다. 현 워크플로는 액션을 전체 SHA로 고정합니다.
+
+### 로컬 검증
+
+| 명령 및 검사 | 결과 |
+| --- | --- |
+| `.venv/bin/python -m pytest -q`, `.venv/bin/python -m pytest -q tests/test_workflows.py` | 225건 통과, 그중 워크플로 15건 별도 통과 |
+| `node --test`, `node --test --test-isolation=none`, `node --check` | 2개 파일, 34건 및 프로젝트 JS 구문 통과 |
+| `actionlint .github/workflows/ci.yml .github/workflows/refresh.yml`, `python3 -m pip --isolated --no-cache-dir check` | actionlint 1.7.12 통과, 의존성 충돌 없음 |
+| `.venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18`, `.venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run` | 합성 표본 각 2건 |
+| `.venv/bin/python -m scripts.build`와 `--check`, `--demo`와 `--demo --check` | 일반 18개, 데모 19개 파일 검사 통과. 로컬 `dist/`는 기존 데모로 복원 |
+| `.venv/bin/python -m scripts.public_rates --check-approval`, `.venv/bin/python -m scripts.build --require-public --check` | 운영 비활성 상태에서 둘 다 예상대로 종료 코드 1 |
+| 임시 Git 저장소와 합성 표본, `bash -n` | 체크리스트 5개 블록 구문 통과. 중복 초기화와 빈 브랜치 배포 차단. 실제 워크플로의 선택 체크아웃 및 커밋 단계에서 `data/public/rates.json`만 추가, 재실행 시 무변경. 임시 빌드 19개, 첫 갱신 확인 명령의 정상 1건·거부 7건 통과 |
+| `git diff --check`, `git diff --cached --name-only`, `git diff --cached --check`, `git ls-files -ci --exclude-standard`, `python3 scripts/key_guard.py check`, `python3 scripts/key_guard.py history` | 공백 오류 및 무시 대상 추적 파일 없음. 인덱스·이력 검사 통과 |
+
+실측 CSV 수집, 관측값 공개와 Pages 배포는 하지 않았습니다. 새 `main` 푸시와 수동 `dry-run`은 해당 SHA의 작업별 결과를 확인합니다. 다음 단계는 별도 실행 지시 후 `FX_PUBLIC_RATES_ENABLED`만 켜고 최초 `refresh`에서 실제 쓰기 권한과 기준일, 단일 파일을 확인하는 것입니다. 이때부터 평일 퍼스 17:15 예약 갱신도 가능해집니다. Pages는 별도 승인까지 꺼 둡니다.
+
 ## 2026-12-19 (퍼스) · 4C 최초 코드 푸시 전 점검
 
 소유자가 4C 커밋, `main` 최초 코드 푸시와 수동 `dry-run`을 승인했습니다. 실측 자료 공개와 Pages 배포는 미승인입니다.

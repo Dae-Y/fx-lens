@@ -8,7 +8,7 @@
   "coverage_start": "2015-01-01",
   "reviewed_through": "2026-12-18",
   "session_dates_sha256": "7b13ffa34a4486856f495645aebf6d04c244983ab12ba03c8eba4cfd818d10ae",
-  "approved": false,
-  "approved_on": null,
+  "approved": true,
+  "approved_on": "2026-12-19",
   "reuse_basis": "The data.gov.my catalogue lists CC BY 4.0. Credit Bank Negara Malaysia, link the source and licence, and identify FX Lens cross-rate calculations."
 }
