@@ -1,7 +1,9 @@
 """Synthetic releases, Perth time boundaries and the read-only to writer handoff."""
 
 import base64
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import Mock
 
 import pytest
@@ -582,3 +584,272 @@ def test_inspection_cannot_issue_an_unfinished_week_or_backdate_a_preview():
             brief.validate(raw, RATES, later, **options)
     with pytest.raises(NewsError):
         brief.validate(brief.encode(data | {"verified_at": today.isoformat()}), RATES, today, preview=True)
+
+
+def listing(year, rows):
+    heading = f"Media Releases {year}" if year else "Latest Media Releases"
+    return (f'<html><h1>{heading}</h1><div class="list-articles">'.encode()
+            + b"".join(rows) + b"</div></html>")
+
+
+def quiet_pages():
+    # The short RSS and both HTML indexes stop on the same Thursday.
+    articles = [article(f"/media-releases/2026/mr-26-{issue}.html", f"2026-12-{day}T15:45+11:00")
+                for day, issue in (("10", 900), ("09", 899), ("08", 898))]
+    return {
+        ("rba", 0): fixtures["rba", 0].replace(b"18T14:01", b"10T15:45"),
+        ("archive", 2026): listing(2026, articles),
+        ("latest", 0): listing(None, articles),
+        ("policy", 0): fixtures["policy", 0].replace("기준금리 발표".encode(), "금통위 의사록".encode()).replace(
+            b"Thu, 17 Dec 2026 10", b"Tue, 15 Dec 2026 16"),
+        ("statistics", 0): fixtures["statistics", 0].replace(b"Sat, 19 Dec 2026 12", b"Tue, 15 Dec 2026 06"),
+    }
+
+
+def test_closed_week_with_fresh_matching_indexes_is_complete(monkeypatch):
+    pages = quiet_pages()
+    calls = []
+
+    def read(feed, number):
+        calls.append((feed, number))
+        if feed in ("rba", "archive", "latest"):
+            body = pages[feed, number]
+            headers = {"Date": format_datetime(NOW.astimezone(timezone.utc), usegmt=True),
+                       "Content-Type": "text/xml" if feed == "rba" else "text/html"}
+            monkeypatch.setattr(news, "PublicConnection", Mock(return_value=response(body=body, **headers)))
+            return news.fetch(feed, number, clock=lambda _: NOW)
+        return with_pages(pages)(feed, number)
+
+    rates = {FIRST: Pair(0.6, 905), LAST: Pair(0.62, 909.34)}
+    data = brief.collect(NOW, rates, reader=read)
+    assert (data["status"], data["incomplete"]) == ("complete", [])
+    assert [s["title"] for s in data["sources"]] == ["Sample labour force figures", "금통위 의사록", "수출입물가"]
+    assert [data["rate_start"], data["rate_end"]] == ["2026-12-11", "2026-12-18"]
+    assert rates[LAST].aud_krw - rates[FIRST].aud_krw == pytest.approx(4.34)
+    assert calls.count(("latest", 0)) == 1
+    assert brief.validate(brief.encode(data), rates, NOW, candidate=True) == data
+
+
+def receipts():
+    return {key: news.Retrieval(raw, NOW, format_datetime(NOW.astimezone(timezone.utc), usegmt=True))
+            if key[0] in ("rba", "archive", "latest") else raw for key, raw in quiet_pages().items()}
+
+
+@pytest.mark.parametrize("name", ["latest", "archive", "rba"])
+@pytest.mark.parametrize("change", [
+    {"age": "300"}, {"age": "-1"}, {"stale": True}, {"http_date": ""},
+    {"http_date": "Sun, 20 Dec 2026 23:00:00 GMT"}, {"http_date": "Mon, 21 Dec 2026 00:00:00 GMT"},
+    {"fetched_at": NOW - timedelta(days=1)}, {"body": b""},
+])
+def test_quiet_needs_fresh_retrieval_per_index(name, change):
+    pages = receipts()
+    key = (name, 2026 if name == "archive" else 0)
+    pages[key] = replace(pages[key], **change)
+    log = []
+    data = brief.collect(NOW, RATES, reader=with_pages(pages), report=log.append)
+    assert (data["status"], data["incomplete"]) == ("partial", ["rba"])
+    assert any(line.startswith("Gap rba") for line in log)
+
+
+@pytest.mark.parametrize("feed,old,new", [
+    ("latest", b"Latest Media Releases", b"Media Releases 2026"),
+    ("archive", b"Media Releases 2026", b"Media Releases 2025"),
+    ("latest", b"mr-26-900", b"mr-26-901"), ("rba", b"mr-26-900", b"mr-26-899"),
+    ("latest", b"mr-26-899", b"mr-26-900"), ("latest", b"mr-26-898", b"mr-25-898"),
+    ("archive", b"mr-26-899", b"mr-26-897"), ("latest", b"15:45", b"14:45"),
+    ("latest", b"12-09T15:45+11:00", b"12-20"), ("archive", b"12-08T15:45+11:00", b"12-21"),
+    ("archive", b"datePublished", b"dateModified"), ("latest", b"</div>", b""),
+    ("archive", b"</html>", b""), ("latest", b"<article>", b'<article id="mr-26-858">'),
+])
+def test_malformed_and_disagreeing_indexes_do_not_prove_silence(feed, old, new):
+    pages = receipts()
+    key = feed, 2026 if feed == "archive" else 0
+    pages[key] = replace(pages[key], body=pages[key].body.replace(old, new))
+    data = brief.collect(NOW, RATES, reader=with_pages(pages))
+    assert data["incomplete"] == ["rba"]
+
+
+def test_quiet_ignores_only_irrelevant_older_records_and_preserves_other_gaps():
+    pages = receipts()
+    older = article("/media-releases/2025/mr-25-800.html", "2025-11-03")
+    old_date = article("/media-releases/2026/mr-26-800.html", "2026-01-03")
+    page = pages["latest", 0]
+    pages["latest", 0] = replace(page, body=page.body.replace(b"</div>", old_date + older + b"</div>"))
+    for other in ("abs", "statistics", "policy"):
+        read = with_pages(pages | {(other, 0): b""})
+        data = brief.collect(NOW, RATES, reader=read)
+        assert data["status"] == "partial" and data["incomplete"] == [other]
+    for raw in (listing(None, []), listing(None, [older]),
+                listing(None, [article("/media-releases/2026/mr-26-900.html", "2026-12-10T15:45+11:00")])):
+        pages["latest", 0] = replace(page, body=raw)
+        assert brief.collect(NOW, RATES, reader=with_pages(pages))["incomplete"] == ["rba"]
+
+
+@pytest.mark.parametrize("key", [("archive", 2026), ("latest", 0)])
+def test_date_only_row_cannot_hide_a_newer_release(key):
+    pages = receipts()
+    row = article("/media-releases/2026/mr-26-901.html", "2026-12-13")
+    page = pages[key]
+    pages[key] = replace(page, body=page.body.replace(b"</div>", row + b"</div>"))
+    assert brief.collect(NOW, RATES, reader=with_pages(pages))["incomplete"] == ["rba"]
+
+
+def test_missing_confirmation_rejects_empty_week_and_cannot_downgrade(tmp_path):
+    pages = receipts()
+    read = with_pages(pages)
+
+    def no_topics(feed, number):
+        raw = read(feed, number)
+        if isinstance(raw, bytes):
+            return raw.replace("금통위 의사록".encode(), b"other").replace(
+                "수출입물가".encode(), b"other").replace(b"labour force", b"other")
+        return raw
+
+    log = []
+    empty = brief.collect(NOW, RATES, reader=no_topics, report=log.append)
+    assert empty["status"] == "empty" and empty["sources"] == [] and not empty["incomplete"]
+    assert "Verified quiet rba" in log
+    complete = brief.collect(NOW, RATES, reader=read)
+    del pages["latest", 0]
+    partial = brief.collect(NOW, RATES, reader=read)
+    assert partial["status"] == "partial" and partial["sources"] == complete["sources"]
+    assert weekly.persist(tmp_path, brief.encode(partial), RATES, NOW)
+    assert weekly.persist(tmp_path, brief.encode(complete), RATES, NOW)
+    assert not weekly.persist(tmp_path, brief.encode(complete), RATES, NOW)
+    with pytest.raises(NewsError):
+        weekly.persist(tmp_path, brief.encode(partial), RATES, NOW)
+    with pytest.raises(NewsError):
+        brief.collect(NOW, RATES, reader=no_topics)
+    assert (tmp_path / "published" / brief.PUBLIC).read_bytes() == brief.encode(complete)
+
+
+def test_no_extra_check_for_open_week_or_covered_filtered_week():
+    pages = receipts()
+    read = Mock(side_effect=with_pages(pages))
+    _, gaps = brief.discover(NOW - timedelta(days=1), START, reader=read)
+    assert gaps == ["rba"]
+    for stamp in ("2026-12-20T12:00+11:00", "2026-12-21T03:00+11:00"):
+        rows = [article("mr-26-901.html", stamp, "Appointment to monetary policy board"),
+                article("mr-26-900.html", "2026-12-10T15:45+11:00")]
+        pages["archive", 2026] = listing(2026, rows)
+        log = []
+        data = brief.collect(NOW, RATES, reader=read, report=log.append)
+        assert data["status"] == "complete" and not any(s["publisher"] == "RBA" for s in data["sources"])
+        assert ("Covered rba (all entries filtered)" in log) == stamp.startswith("2026-12-20")
+    assert not any(c.args[0] == "latest" for c in read.call_args_list)
+
+
+def test_sydney_new_year_before_perth_monday_needs_next_archive():
+    now = datetime(2024, 1, 1, 7, 15, tzinfo=PERTH)
+    pages = {
+        ("rba", 0): fixtures["rba", 0].replace(b"2026", b"2023").replace(b"mr-26-", b"mr-23-"),
+        ("archive", 2023): article("mr-23-900.html", "2023-12-18T15:01+11:00"),
+        ("archive", 2024): article("mr-24-901.html", "2024-01-01T02:59+11:00"),
+    }
+    records, gaps = brief.discover(now, brief.week(now)[0], reader=with_pages(pages))
+    assert "rba" not in gaps and records[0].published.isoformat() == "2023-12-31T23:59:00+08:00"
+    del pages["archive", 2024]
+    assert "rba" in brief.discover(now, brief.week(now)[0], reader=with_pages(pages))[1]
+
+
+def test_latest_endpoint_revalidates_and_rejects_redirects_and_cache_warnings(monkeypatch):
+    assert "latest" not in news.FEEDS
+    assert news.endpoint("latest") == news.RBA + "/media-releases/"
+    for headers in ({"Warning": "110 stale"}, {"X-Cache": "STALE"}, {"CF-Cache-Status": "expired"}):
+        conn = response(**{"Content-Type": "text/html", **headers})
+        monkeypatch.setattr(news, "PublicConnection", Mock(return_value=conn))
+        assert news.fetch("latest").stale
+        assert conn.request.call_args.kwargs["headers"]["Cache-Control"] == "no-cache"
+    conn = response(301, Location="/media-releases/2026/")
+    monkeypatch.setattr(news, "PublicConnection", Mock(return_value=conn))
+    with pytest.raises(NewsError):
+        news.fetch("latest")
+    assert conn.request.call_count == 1
+
+
+def test_previous_week_recovers_one_policy_decision_from_archive():
+    start = date(2026, 12, 7)
+    pages = quiet_pages()
+    pages["archive", 2026] = listing(2026, [
+        article("mr-26-900.html", "2026-12-10T15:45+11:00", "Sample appointment"),
+        article("mr-26-899.html", "2026-12-09T11:30+11:00", "Other sample"),
+        article("mr-26-898.html", "2026-12-08T14:30+11:00", "Sample monetary policy decision"),
+        article("mr-26-897.html", "2026-11-17T10:30+11:00"),
+    ])
+    pages["abs", 1] = fixtures["abs", 1].replace(b"2026-12-11", b"2026-12-04")
+    for feed in ("policy", "statistics"):
+        pages[feed, 0] = pages[feed, 0].replace(b"07 Dec", b"30 Nov")
+    raw = pages["statistics", 0]
+    item = raw[raw.index(b"<item>"):raw.index(b"</item>") + 7]
+    income = item.replace("수출입물가".encode(), "국민소득".encode()).replace(b"Tue, 15", b"Wed, 09")
+    balance = income.replace("국민소득".encode(), "국제수지".encode()).replace(
+        b"Wed, 09", b"Tue, 08").replace(b"99000002", b"99000003")
+    pages["statistics", 0] = raw.replace(item, income + balance)
+    rates = {date(2026, 12, 4): Pair(0.61, 905.22), **RATES}
+    read = Mock(side_effect=with_pages(pages))
+    data = brief.collect(NOW, rates, reader=read, start=start)
+    assert data["status"] == "complete"
+    assert [s["title"] for s in data["sources"]] == ["Sample monetary policy decision", "국민소득", "국제수지"]
+    assert data["sources"][0]["published_at"] == "2026-12-08T11:30:00+08:00"
+    a, b = (date.fromisoformat(data[k]) for k in ("rate_start", "rate_end"))
+    assert rates[b].aud_krw - rates[a].aud_krw == pytest.approx(-5.22)
+    assert brief.validate(brief.encode(data), rates, NOW, preview=True) == data
+    assert not any(c.args[0] == "latest" for c in read.call_args_list)
+
+
+def test_rss_offset_across_monday_cannot_confirm_coverage_by_itself():
+    pages = receipts()
+    for key in (("rba", 0), ("archive", 2026), ("latest", 0)):
+        page = pages[key]
+        pages[key] = replace(page, body=page.body.replace(b"10T15:45", b"14T02:30"))
+    read = Mock(side_effect=with_pages(pages))
+    data = brief.collect(NOW, RATES, reader=read)
+    assert data["status"] == "complete" and all(s["publisher"] != "RBA" for s in data["sources"])
+    assert ("latest", 0) in [c.args for c in read.call_args_list]
+    del pages["latest", 0]
+    assert brief.collect(NOW, RATES, reader=read)["incomplete"] == ["rba"]
+
+
+def test_revalidation_needs_a_current_http_date_and_no_expired_cached_response(monkeypatch):
+    meta = {"Content-Type": "text/html", "Cache-Control": "max-age=30",
+            "Date": format_datetime(NOW.astimezone(timezone.utc), usegmt=True)}
+    expired = format_datetime((NOW - timedelta(seconds=30)).astimezone(timezone.utc), usegmt=True)
+    for extra in ({"Age": "30"}, {"Age": "300"}, {"X-Cache": "TCP_STALE"}, {"Date": ""},
+                  {"Date": expired}, {"Date": expired, "Age": "1"}):
+        conn = response(body=quiet_pages()["latest", 0], **(meta | extra))
+        monkeypatch.setattr(news, "PublicConnection", Mock(return_value=conn))
+        assert news.fetch("latest", clock=lambda _: NOW).fresh_at() is None
+    pages = receipts()
+    just_closed = NOW.replace(hour=0, minute=0, second=5)
+    for key, page in pages.items():
+        if isinstance(page, news.Retrieval):
+            pages[key] = replace(page, fetched_at=just_closed, http_date=format_datetime(
+                just_closed.astimezone(timezone.utc), usegmt=True), age="6")
+    assert brief.collect(just_closed, RATES, reader=with_pages(pages))["incomplete"] == ["rba"]
+
+
+def test_candidate_and_preview_use_the_same_confirmation_and_log_a_timeout(tmp_path, monkeypatch):
+    pages = receipts()
+    read = with_pages(pages)
+    monkeypatch.setattr(news, "fetch", read)
+    monkeypatch.setattr(weekly, "public_rates", lambda *_: RATES)
+    monkeypatch.setattr(weekly, "datetime", Mock(now=lambda *_: NOW))
+    monkeypatch.setenv("FX_WEEKLY_NEWS_ENABLED", "true")
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert weekly.main(["--candidate"]) == 0
+    raw = base64.b64decode(output.read_text().split("=", 1)[1])
+    preview = brief.collect(NOW, RATES, start=START)
+    assert preview["status"] == "complete"
+    assert brief.validate(raw, RATES, NOW, candidate=True) == brief.validate(
+        brief.encode(preview), RATES, NOW, preview=True)
+
+    def timeout(feed, number):
+        if feed == "latest":
+            raise TimeoutError("unsafe response")
+        return read(feed, number)
+
+    log = []
+    partial = brief.collect(NOW, RATES, reader=timeout, report=log.append)
+    assert partial["status"] == "partial" and partial["incomplete"] == ["rba"]
+    assert "Gap rba (latest index unavailable)" in log and "unsafe response" not in str(log)

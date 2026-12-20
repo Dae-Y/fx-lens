@@ -125,28 +125,33 @@ def discover(now: datetime, start: date, *, reader=None, report=None) -> tuple[l
     read = reader or news.fetch
     end = start + timedelta(days=6)
     boundary = datetime.combine(start, time.min, PERTH)
+    close = boundary + timedelta(days=7)
     groups = defaultdict(list)
     incomplete = set()
     excluded = Counter()
     media = []
 
     def in_week(when):
-        return start <= when.date() <= end and when <= now
+        return boundary <= when < close and when <= now
 
     for index in FEEDS:
         dates = []
+        pages = []
+        gap = None
+        quiet = False
         for feed, number, page in news.index_pages(index, start, end, read):
             if page is None:
-                incomplete.add(index)
+                gap = "missing or malformed page"
                 if report:
                     report(f"{feed} {number} unavailable, repeated or malformed")
                 continue
+            pages.append(page)
             if not page.dates or page.damaged or any(day > now for day in page.dates):
-                incomplete.add(index)
+                gap = "empty, damaged or future entries"
             # Early Monday in Sydney can still be Sunday in Perth.
             ambiguous = sum(start <= day <= end + timedelta(days=1) for day in page.date_only)
             if ambiguous:
-                incomplete.add(index)
+                gap = "uncertain date"
                 excluded[index, "uncertain date"] += ambiguous
             if report and page.date_only:
                 report(f"{feed} {number} skipped {len(page.date_only)} date-only entries, "
@@ -159,8 +164,24 @@ def discover(now: datetime, start: date, *, reader=None, report=None) -> tuple[l
             media.extend(subject for day, subject in page.media if in_week(day))
             for item in page.releases:
                 groups[item.identity].append((feed, item))
-        if not dates or min(dates) > boundary or max(dates) < boundary:
+        if index == "rba" and not gap:
+            # Apply the same timestamp preference to coverage as to selection.
+            # A different RSS offset can shift a Sunday release across midnight.
+            rss, *archives = pages
+            by_url = {item.url: item.published for page in archives for item in page.releases}
+            dates = list(by_url.values()) + [r.published for r in rss.releases if r.url not in by_url]
+        if not gap and (not dates or min(dates) > boundary):
+            gap = "missing start of week"
+        if not gap and max(dates) < boundary:
+            gap = (news.quiet_rba(pages, boundary, now, read) if index == "rba"
+                   else "no recent entries")
+            quiet = not gap
+        if gap:
             incomplete.add(index)
+            if report:
+                report(f"Gap {index} ({gap})")
+        elif report and quiet:
+            report("Verified quiet rba")
 
     releases = []
     for identity, entries in groups.items():
@@ -194,6 +215,9 @@ def discover(now: datetime, start: date, *, reader=None, report=None) -> tuple[l
         reason = "companion" if subject and subject in issues else "media only"
         excluded["abs", reason] += 1
     if report:
+        if ("rba" not in incomplete and excluded["rba", "administration or off-topic"]
+                and not any(item.publisher == "RBA" for item in releases)):
+            report("Covered rba (all entries filtered)")
         for (index, reason), count in sorted(excluded.items()):
             report(f"Excluded {index} {reason} ({count})")
     return releases, sorted(incomplete)

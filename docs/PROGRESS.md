@@ -2,6 +2,16 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 20 Dec 2026 · Phase 6A Part A, RBA coverage
+
+**Weekly coverage.** The [RBA check](WEEKLY_SOURCES.md#how-the-sources-differ) fixed a failing synthetic replay at 07:15 on 21 Dec. The same three links changed from `partial` (RBA) to `complete`. A timeout on the latest index still gave `partial`. With no links, the gap blocked replacement. `.venv/bin/python -m pytest -q tests/test_weekly.py` passed 151 tests. Two weekly fixture runs were unchanged.
+
+The live weekly check and [preview](../FX-LENS-SETUP.md#preview-weekly-releases) for 7–13 Dec kept the RBA decision and both Korean releases, with −₩5.22 from 4 to 11 Dec. The 35 annual entries matched the start of the 97-entry latest list. RSS had only the 10 Dec release. On 20 Dec, 14–20 Dec was still open. The in-memory check found the ABS labour force issue, Korean policy minutes and trade prices, with +₩4.34 from 11 to 18 Dec. No edition was issued for that week.
+
+**Independent replay.** At `34e19b0` a synthetic week with three links and no RBA releases was `partial`. The same week passed with three fresh indexes after close. An expired HTTP date with no Age header and a newer row without a time both exposed gaps in the first fix. The reader now rejects both. All 153 weekly tests passed, including the year boundary, a Friday holiday and releases after noon. The live week of 14–20 Dec is still open. Check the scheduled run after 07:15 on 21 Dec.
+
+An export of the staged files passed the [offline checks](#repeatable-checks) without the local evidence tools. Python passed 392 tests and Node passed 44. Both weekly fixture runs, the 20-file plain build, the 22-file demo, actionlint and the Git guards passed.
+
 ## 19 Dec 2026 · Phase 5A, local review
 
 The [weekly section](WEEKLY_SOURCES.md) now has shorter dates, bilingual subjects and one shared note for releases after the last BNM noon. The [preview on 8004](../FX-LENS-SETUP.md#preview-weekly-releases) uses the approved data in local `origin/fx-data`. Its 2,931 rates matched the [launch file](https://raw.githubusercontent.com/Dae-Y/fx-lens/43d507538bb5e5e6bae831429e571bc764fafca5/data/public/rates.json) byte for byte. I subtracted the unrounded rates before rounding each change.

@@ -6,18 +6,20 @@ import socket
 import ssl
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from email.utils import parsedate_to_datetime
+from datetime import date, datetime, time, timedelta, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from html.parser import HTMLParser
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import parse_qsl, urljoin, urlsplit
 from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 
 from .key_guard import SECRET
 from .public_rates import PERTH
 
 RBA = "https://www.rba.gov.au"
+SYDNEY = ZoneInfo("Australia/Sydney")
 BOK = "https://www.bok.or.kr"
 ABS = "https://www.abs.gov.au"
 BOARDS = {"policy": ("P0000559", "200690"), "statistics": ("B0000501", "201264")}
@@ -86,6 +88,34 @@ class Page:
     excluded: list[tuple[datetime, str]] = field(default_factory=list)
     media: list[tuple[datetime, str]] = field(default_factory=list)
     date_only: list[date] = field(default_factory=list)
+    listing: list[tuple[str, datetime | date]] = field(default_factory=list)
+    identified: bool = False
+    fresh_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    """Keep HTTP evidence in memory. A byte-only reader cannot certify a quiet week."""
+    body: bytes = field(repr=False)
+    fetched_at: datetime
+    http_date: str
+    age: str = "0"
+    stale: bool = False
+    max_age: int = 60
+
+    def fresh_at(self) -> datetime | None:
+        if self.stale or not isinstance(self.age, str) or not re.fullmatch(r"[0-9]{1,3}", self.age):
+            return None
+        try:
+            sent = parsedate_to_datetime(self.http_date)
+            apparent_age = (self.fetched_at - sent).total_seconds()
+            if (sent.tzinfo != timezone.utc or format_datetime(sent, usegmt=True) != self.http_date
+                    or not -5 <= apparent_age <= 60
+                    or max(int(apparent_age), int(self.age)) > self.max_age):
+                return None
+            return min(sent, self.fetched_at - timedelta(seconds=int(self.age)))
+        except (ValueError, TypeError, OverflowError):
+            return None
 
 
 def endpoint(feed: str, page: int = 0) -> str:
@@ -93,6 +123,8 @@ def endpoint(feed: str, page: int = 0) -> str:
         raise NewsError("Invalid page.")
     if feed == "archive" and 1000 <= page <= 9999:
         return f"{RBA}/media-releases/{page}/"
+    if feed == "latest" and page == 0:
+        return RBA + "/media-releases/"
     if feed not in FEEDS or not 0 <= page < PAGES or (page and feed != "abs"):
         raise NewsError("Unknown feed.")
     return FEEDS[feed] + (f"?page={page}" if page else "")
@@ -110,9 +142,10 @@ class PublicConnection(HTTPSConnection):
             self.sock = ssl.create_default_context().wrap_socket(connection, server_hostname=self.host)
 
 
-def fetch(feed: str, page: int = 0) -> bytes:
+def fetch(feed: str, page: int = 0, *, clock=None) -> bytes | Retrieval:
     """Two attempts, including redirects. Never accept a URL from an article."""
     target = endpoint(feed, page)
+    revalidate = feed in ("rba", "archive", "latest")
     url = target
     deadline = monotonic() + 18
     for _ in range(2):
@@ -122,10 +155,14 @@ def fetch(feed: str, page: int = 0) -> bytes:
         parts = urlsplit(url)
         conn = PublicConnection(parts.hostname, timeout=6)
         try:
-            conn.request("GET", url.removeprefix("https://" + parts.netloc), headers={
-                "User-Agent": "FX-Lens/1.0 (weekly release links)", "Accept-Encoding": "identity"})
+            headers = {"User-Agent": "FX-Lens/1.0 (weekly release links)", "Accept-Encoding": "identity"}
+            if revalidate:
+                headers["Cache-Control"] = "no-cache"
+            conn.request("GET", url.removeprefix("https://" + parts.netloc), headers=headers)
             response = conn.getresponse()
             if response.status in (301, 302, 303, 307, 308):
+                if revalidate:
+                    raise NewsError("Unexpected RBA redirect.")
                 location = response.getheader("Location", "")
                 if not location or location.startswith("//") or re.search(r"[\s\\#@]", location):
                     raise NewsError("Unsafe redirect.")
@@ -134,18 +171,31 @@ def fetch(feed: str, page: int = 0) -> bytes:
             if response.status in (502, 503, 504):
                 continue
             if response.status != 200 or response.getheader("Content-Encoding", "identity") != "identity":
-                raise NewsError("Feed unavailable.")
+                raise NewsError("Response unavailable.")
             size = response.getheader("Content-Length")
-            if size and (not re.fullmatch(r"[0-9]{1,8}", size) or int(size) > LIMIT):
-                raise NewsError("Invalid feed size.")
+            if size is not None and (not re.fullmatch(r"[0-9]{1,8}", size) or int(size) > LIMIT):
+                raise NewsError("Invalid response size.")
             data = bytearray()
             while block := response.read1(65536):
                 if len(data) + len(block) > LIMIT or monotonic() > deadline:
-                    raise NewsError("Feed limit reached.")
+                    raise NewsError("Response limit reached.")
                 data.extend(block)
-            if size and len(data) != int(size):
-                raise NewsError("Truncated feed.")
-            return bytes(data)
+            if monotonic() > deadline or size and len(data) != int(size):
+                raise NewsError("Incomplete response.")
+            data = bytes(data)
+            if revalidate:
+                media = response.getheader("Content-Type", "").split(";")[0].strip().lower()
+                allowed = ("text/xml", "application/xml", "application/rdf+xml", "application/rss+xml")
+                if media not in (allowed if feed == "rba" else ("text/html",)):
+                    raise NewsError("Unexpected index format.")
+                cache = " ".join(response.getheader(k, "") for k in ("X-Cache", "CF-Cache-Status", "Cache-Status"))
+                stale = bool(response.getheader("Warning") or re.search(r"stale|updating|expired", cache, re.I))
+                lifetimes = re.findall(r"\b(?:max-age|s-maxage)\s*=\s*([0-9]{1,10})\b",
+                                       response.getheader("Cache-Control", ""), re.I)
+                limit = min([60, *(max(0, int(n) - 1) for n in lifetimes)])
+                return Retrieval(data, (clock or datetime.now)(PERTH),
+                                 response.getheader("Date", ""), response.getheader("Age", "0"), stale, limit)
+            return data
         except TimeoutError:
             break
         except (OSError, HTTPException):
@@ -172,11 +222,12 @@ def canonical(feed: str, value: str, *, year: int | None = None) -> str:
     if (not isinstance(value, str) or len(value) > 600 or not re.fullmatch(r"[!-~]+", value)
             or "\\" in value or value.startswith("//")):
         raise NewsError("Unsafe link.")
-    if feed == "archive":
+    if feed in ("archive", "latest"):
         if ".." in value.split("/") or (urlsplit(value).scheme and not value.startswith(RBA + "/")):
             raise NewsError("Invalid archive reference.")
-        value = urljoin(endpoint("archive", year), value)
-        if not value.startswith(endpoint("archive", year)):
+        base = endpoint(feed, year if feed == "archive" else 0)
+        value = urljoin(base, value)
+        if not value.startswith(base):
             raise NewsError("Unexpected archive year.")
         feed = "rba"
     if feed in ("abs", "media") and value.startswith("/"):
@@ -200,7 +251,7 @@ def canonical(feed: str, value: str, *, year: int | None = None) -> str:
                 and re.fullmatch("[1-9][0-9]{0,11}", params.get("nttId", ""))):
             return f"{BOK}{path}?nttId={params['nttId']}&menuNo={menu}"
     elif not params:
-        if feed == "rba" and re.fullmatch(r"/media-releases/[0-9]{4}/mr-[0-9]{2}-[0-9]{1,3}\.html", path):
+        if feed == "rba" and re.fullmatch(r"/media-releases/[0-9]{2}([0-9]{2})/mr-\1-[0-9]{1,3}\.html", path):
             return RBA + path
         if (feed == "abs" and len(path) <= 250 and not path.endswith("/latest-release")
                 and re.fullmatch(r"/statistics/(?:economy|labour|industry)(?:/[a-z0-9-]+){2,6}", path)):
@@ -249,11 +300,14 @@ def add_item(page: Page, feed: str, stamp: str, title: str, link: str, *, year=N
     try:
         when = publication(stamp, feed)
         title = clean_title(title)
-        if feed in ("rba", "archive"):
+        if feed in ("rba", "archive", "latest"):
             # Keep administrative entries until RSS and archive times have been reconciled.
-            if feed == "archive" and not stamp.startswith(f"{year}-"):
+            url = canonical(feed, link, year=year)
+            if (int(url.split("/")[-2]) != when.astimezone(SYDNEY).year
+                    or feed in ("archive", "latest") and not stamp.startswith(url.split("/")[-2] + "-")):
                 raise NewsError("Unexpected publication year.")
-            page.releases.append(Release("RBA", when, title, canonical(feed, link, year=year)))
+            page.releases.append(Release("RBA", when, title, url))
+            page.listing.append((url, when))
         elif ADMIN.search(title):
             page.excluded.append((when, "calendar"))
         elif feed in BOARDS:
@@ -297,30 +351,67 @@ def xml_page(feed: str, text: str) -> Page:
             page.damaged = True
             continue
         add_item(page, feed, *((nodes[0].text or "").strip() for nodes in fields))
+        if feed == "rba" and not page.damaged:
+            about = item.get("{http://www.w3.org/1999/02/22-rdf-syntax-ns#}about")
+            if about and canonical("rba", about) != page.releases[-1].url:
+                page.damaged = True
+    if feed == "rba":
+        rdf = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+        sequence = root.findall(f"{ns}channel/{ns}items/{rdf}Seq/{rdf}li")
+        if sequence and [canonical("rba", li.get(rdf + "resource")) for li in sequence] != [
+                item.url for item in page.releases]:
+            page.damaged = True
     return page
 
 
 class Archive(HTMLParser):
-    """Read just the RBA article URL, headline and datePublished time."""
+    """Read annual and latest lists. Only a complete, identified list can confirm silence."""
 
     def __init__(self, year: int):
         super().__init__()
         self.year = year
+        self.index_name = "archive" if year else "latest"
         self.page = Page([], [])
         self.depth = 0
+        self.heading = None
+        self.headings = []
+        self.canonicals = []
+        self.lists = 0
+        self.outside = False
+        self.opened = False
+        self.closed = False
+        self.list_tags = []
 
     def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "html":
+            self.page.damaged |= self.opened
+            self.opened = True
+        self.page.damaged |= self.closed
+        if tag == "h1":
+            self.heading = ""
+        if tag == "link" and "canonical" in (fields.get("rel") or "").split():
+            self.page.damaged |= len(fields) != len(attrs)
+            self.canonicals.append(fields.get("href"))
+        listing = tag == "div" and "list-articles" in (fields.get("class") or "").split()
+        if listing:
+            self.lists += 1
+        if (listing or self.list_tags) and tag not in ("br", "img", "meta", "link", "hr"):
+            self.list_tags.append(tag)
+            if len(self.list_tags) > 32:
+                raise NewsError("Excessive listing depth.")
         if tag == "article":
             if self.depth:
                 raise NewsError("Nested archive article.")
             self.depth = 1
-            self.link = self.title = self.stamp = ""
-            self.headline = self.date = None
-            self.invalid = False
+            self.outside |= not self.list_tags
+            self.link = self.title = self.stamp = self.issue = ""
+            self.headline = self.date = self.name = None
+            self.identifier = fields.get("id")
+            self.invalid = len(fields) != len(attrs)
             return
         if not self.depth:
             return
-        fields = dict(attrs)
         prop = fields.get("itemprop")
         self.invalid |= len(fields) != len(attrs)
         if self.headline and tag not in ("cite", "em", "strong"):
@@ -334,35 +425,68 @@ class Archive(HTMLParser):
         if prop == "datePublished":
             self.invalid |= bool(self.stamp or self.date)
             self.date = tag
+        if prop == "name":
+            self.invalid |= bool(self.issue or self.name)
+            self.name = tag
         if tag == "time" and self.date:
             self.invalid |= bool(self.stamp)
             self.stamp = fields.get("datetime") or ""
 
     def handle_data(self, data):
+        if self.heading is not None:
+            self.heading += data
         if self.depth and self.headline:
             self.title += data
+        if self.depth and self.name:
+            self.issue += data
 
     def handle_endtag(self, tag):
+        if self.list_tags and tag not in ("br", "img", "meta", "link", "hr"):
+            self.page.damaged |= self.list_tags.pop() != tag
+        if tag == "h1" and self.heading is not None:
+            self.headings.append(" ".join(self.heading.split()))
+            self.heading = None
+        if tag == "html":
+            self.closed = True
         if not self.depth:
             return
         if tag == self.headline:
             self.headline = None
         if tag == self.date:
             self.date = None
+        if tag == self.name:
+            self.name = None
         if tag == "article":
             self.depth = 0
-            if self.invalid or self.headline or self.date:
+            try:
+                url = canonical(self.index_name, self.link, year=self.year)
+                year, slug = url.split("/")[-2:]
+                issue = f"{year}-{slug[:-5].split('-')[-1]}"
+                if (self.invalid or self.headline or self.date or self.name
+                        or self.identifier is not None and self.identifier != slug[:-5]
+                        or self.issue and " ".join(self.issue.split()) not in
+                        ("Media Release " + issue, "Statement " + issue)):
+                    raise NewsError("Conflicting release details.")
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.stamp):
+                    # A Sydney calendar date is not a timestamp.
+                    day = date.fromisoformat(self.stamp)
+                    if day.year != int(year):
+                        raise NewsError("Unexpected release year.")
+                    self.page.date_only.append(day)
+                    self.page.listing.append((url, day))
+                else:
+                    add_item(self.page, self.index_name, self.stamp, self.title.strip(), url, year=self.year)
+            except ValueError:
                 self.page.damaged = True
-            elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.stamp):
-                # Older articles sometimes give only a Sydney calendar date.
-                # Never invent a time or let an unrelated month spoil the target week.
-                try:
-                    canonical("archive", self.link, year=self.year)
-                    self.page.date_only.append(date.fromisoformat(self.stamp))
-                except ValueError:
-                    self.page.damaged = True
-            else:
-                add_item(self.page, "archive", self.stamp, self.title.strip(), self.link, year=self.year)
+
+    def close(self):
+        super().close()
+        expected = f"Media Releases {self.year}" if self.year else "Latest Media Releases"
+        self.page.identified = (self.headings == [expected] and self.opened and self.closed and self.lists == 1
+                                and not self.list_tags and not self.outside
+                                and self.canonicals in ([], [endpoint(self.index_name, self.year)]))
+        if self.lists or self.headings or self.canonicals:
+            self.page.damaged |= not self.page.identified
 
 
 class Calendar(HTMLParser):
@@ -448,20 +572,32 @@ class Calendar(HTMLParser):
         self.anchor = self.heading = False
 
 
-def parse(feed: str, raw: bytes, number: int = 0) -> Page:
+def parse(feed: str, raw: bytes | Retrieval, number: int = 0) -> Page:
     endpoint(feed, number)
+    receipt = raw if isinstance(raw, Retrieval) else None
+    if receipt:
+        raw = receipt.body
     if not raw or len(raw) > LIMIT:
         raise NewsError("Invalid feed.")
     text = raw.decode("utf-8-sig")
-    if feed not in ("abs", "archive"):
-        return xml_page(feed, text)
-    parser = Archive(number) if feed == "archive" else Calendar()
+    if feed not in ("abs", "archive", "latest"):
+        page = xml_page(feed, text)
+    else:
+        page = html_page(feed, text, number)
+    if receipt:
+        page.fresh_at = receipt.fresh_at()
+        page.damaged |= receipt.stale or (feed == "archive" and not page.identified)
+    return page
+
+
+def html_page(feed: str, text: str, number: int) -> Page:
+    parser = Calendar() if feed == "abs" else Archive(number)
     try:
         parser.feed(text)
         parser.close()
     except (AssertionError, RecursionError):
         raise NewsError("Invalid calendar markup.") from None
-    if parser.depth or len(parser.page.dates) + len(parser.page.date_only) > (300 if feed == "archive" else 100):
+    if parser.depth or len(parser.page.dates) + len(parser.page.date_only) > (100 if feed == "abs" else 300):
         raise NewsError("Incomplete calendar.")
     if feed == "abs" and parser.page.next_link:
         query = f"?page={number + 1}"
@@ -471,11 +607,59 @@ def parse(feed: str, raw: bytes, number: int = 0) -> Page:
     return parser.page
 
 
+def quiet_rba(pages: list[Page], start: datetime, now: datetime, read) -> str | None:
+    """Return the reason for a gap, or None for a corroborated, completed quiet week."""
+    close = start + timedelta(days=7)
+    if now < close:
+        return "week still open"
+
+    def current(page):
+        return (page.fresh_at is not None and page.fresh_at >= close
+                and now - timedelta(minutes=2) <= page.fresh_at <= now + timedelta(minutes=1))
+
+    rss, *archives = pages
+    if not all(page.identified for page in archives):
+        return "unidentified archive"
+    if not all(map(current, pages)):
+        return "unverified retrieval"
+    try:
+        latest = parse("latest", read("latest", 0))
+    except (OSError, ValueError, OverflowError):
+        return "latest index unavailable"
+    if not latest.identified or latest.damaged or not current(latest) or not latest.dates:
+        return "unverified latest index"
+    # A row without a time could supersede the release at the head of the lists.
+    newest = max(latest.dates).astimezone(SYDNEY).date()
+    if (any(day >= newest for page in [*archives, latest] for day in page.date_only)
+            or any(day >= start for day in latest.dates)):
+        return "unresolved latest entry"
+    annual = [entry for page in reversed(archives) for entry in page.listing]
+    # Compare all timed entries in the years under review. The latest listing
+    # also includes older years. Never infer a time for an old date-only row.
+    recent = [(url, stamp) for url, stamp in latest.listing if int(url.split("/")[-2]) >= start.year]
+    timed = [entry for entry in annual if isinstance(entry[1], datetime)]
+    archive_dates = dict(annual)
+    if (len(set(annual).intersection(recent)) < 2
+            or timed != [entry for entry in recent if isinstance(entry[1], datetime)]
+            or any(archive_dates.get(url, stamp) != stamp for url, stamp in recent)
+            or any(len(dict(rows)) != len(rows) for rows in (annual, latest.listing, rss.listing))
+            or annual[0][1] != max(day for page in archives for day in page.dates)
+            or latest.listing[0][1] != max(latest.dates)
+            or rss.listing[0][0] != annual[0][0] or rss.dates[0] != max(rss.dates)):
+        return "conflicting or incomplete RBA lists"
+    for url, when in rss.listing:
+        official = archive_dates.get(url)
+        if not isinstance(official, datetime) or official.astimezone(SYDNEY).date() != when.astimezone(SYDNEY).date():
+            return "unmatched RSS entry"
+    return None
+
+
 def index_pages(index: str, start: date, end: date, read):
     """Use fixed destinations only. Report a missing page without losing earlier results."""
     pages = [(index, 0)]
     if index == "rba":
-        pages.extend(("archive", year) for year in range(start.year, end.year + 1))
+        last = datetime.combine(end, time.max, PERTH).astimezone(SYDNEY)
+        pages.extend(("archive", year) for year in range(start.year, last.year + 1))
     elif index == "abs":
         pages = [("abs", n) for n in range(PAGES)]
     seen = set()
