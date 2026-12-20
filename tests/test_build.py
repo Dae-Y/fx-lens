@@ -428,3 +428,37 @@ def test_weekly_preview_rejects_linked_output_before_reading_rates(site, approve
     with pytest.raises(RateError):
         preview_weekly.preview(site, weekly.DEMO_TIME, live=True)
     assert not (site / "dist").exists()
+
+
+def test_local_evidence_never_enters_refresh_preview_or_distribution(site, approved_checkout, bnm_csv, monkeypatch):
+    from scripts import evidence
+
+    monkeypatch.setattr(evidence, "fetch", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(evidence, "inspect", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(bnm, "fetch", lambda: bnm_csv)
+    monkeypatch.setattr(news_sources, "fetch", weekly.sample)
+    marker = b"PRIVATE-LOCAL-FACT-MARKER"
+    for name in ("FX-LENS-PHASE-6A-CODEX.md", "FX-LENS-PHASE-6B-CODEX.md",
+                 ".cache/evidence/live/2026-12-14.json", f"{evidence.BASE}/live/2026-12-14.json",
+                 f"{evidence.BASE}/fixture/2026-12-14.json"):
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(marker)
+
+    def scan(folder):
+        assert all(marker not in file.read_bytes() for file in folder.rglob("*") if file.is_file())
+
+    rates = public_rates.public_rates(site, build.datetime.now(public_rates.PERTH), refresh=True)
+    build.datetime.now.return_value = weekly.DEMO_TIME
+    for demo, public, count in ((False, False, 20), (True, False, 22), (False, True, 21), (False, True, 22)):
+        if public and count == 22:
+            edition = brief.collect(weekly.DEMO_TIME, rates)
+            assert weekly.persist(site, brief.encode(edition), rates, weekly.DEMO_TIME)
+        assert build.build(site, demo, require_public=public) == count
+        assert build.build(site, demo, True, require_public=public) == count
+        scan(site / "dist")
+    monkeypatch.setattr(preview_weekly, "local_rates", Mock(return_value=rates))
+    preview_weekly.preview(site, weekly.DEMO_TIME, live=True)
+    scan(site / preview_weekly.OUTPUT)
+    scan(approved_checkout.parent)
+    assert not evidence.fetch.called and not evidence.inspect.called

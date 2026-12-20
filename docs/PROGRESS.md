@@ -2,6 +2,16 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 20 Dec 2026 · Phase 6A Part B, local figures
+
+**Local figures.** The [evidence commands](EVIDENCE.md#run-a-check) passed with the synthetic example and the 7–13 Dec preview. Repeats preserved bytes and modification times. The open week failed both live and offline checks as expected. The [8 Dec RBA decision](https://www.rba.gov.au/media-releases/2026/mr-26-33.html) held the target at 4.85%. The two Korean items stayed link-only. Separate probes confirmed a 25 bp rise on 3 Nov 2026 and a 25 bp cut on 12 Aug 2025. The latter had no release time. The [ABS November issue](https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/nov-2026) gave seasonally adjusted unemployment of 4.8%, employment of 14,731,100 and a monthly gain of 17,900.
+
+**Offline checks.** `.venv/bin/python -m pytest -q tests/test_evidence.py` passed 128 tests. The [repeatable checks](#repeatable-checks) passed with 519 Python and 44 Node tests, actionlint 1.7.12, Git guards and separate working file scans. Plain and demo builds verified 20 and 22 files. Temporary public builds verified 21 files without a brief and 22 with one. The private marker stayed out of all four builds and the preview.
+
+**Independent check.** The [digest replay](EVIDENCE.md#reproduce-the-713-december-2026-check) matched all 2,931 sessions through 18 Dec. The public file hash starts with `f1dedab15145` and the normalised rates hash with `7f5d50ef284a`. Reconstructing the local record with the 19 Dec preview time and 20 Dec access date reproduced its digest. Using the public verification time failed. The four dated RBA and ABS issues matched the readings above. Both Korean links remain without a verified release vintage.
+
+Before and after the change, `.venv/bin/python -m scripts.evidence --check --week 2026-12-07` passed offline. `.venv/bin/python -m scripts.evidence --fixture` wrote a separate v2 record and left it unchanged on repeat. The original records stayed in place. The new locations distinguish a stated change from zero inferred from a hold. The evidence suite passed 142 tests. The full [offline checks](#repeatable-checks) passed with 535 Python tests, 44 Node tests and 20/22 files. Next, review the bilingual design locally. No model or deployment ran for Part B.
+
 ## 20 Dec 2026 · Phase 6A Part A, RBA coverage
 
 **Weekly coverage.** The [RBA check](WEEKLY_SOURCES.md#how-the-sources-differ) fixed a failing synthetic replay at 07:15 on 21 Dec. The same three links changed from `partial` (RBA) to `complete`. A timeout on the latest index still gave `partial`. With no links, the gap blocked replacement. `.venv/bin/python -m pytest -q tests/test_weekly.py` passed 151 tests. Two weekly fixture runs were unchanged.

@@ -142,6 +142,23 @@ class PublicConnection(HTTPSConnection):
             self.sock = ssl.create_default_context().wrap_socket(connection, server_hostname=self.host)
 
 
+def read_body(response, deadline: float) -> bytes:
+    """Bound both declared and streamed lengths, including chunked responses."""
+    if response.status != 200 or response.getheader("Content-Encoding", "identity") != "identity":
+        raise NewsError("Response unavailable.")
+    size = response.getheader("Content-Length")
+    if size is not None and (not re.fullmatch(r"[0-9]{1,8}", size) or int(size) > LIMIT):
+        raise NewsError("Invalid response size.")
+    data = bytearray()
+    while block := response.read1(65536):
+        if len(data) + len(block) > LIMIT or monotonic() > deadline:
+            raise NewsError("Response limit reached.")
+        data.extend(block)
+    if monotonic() > deadline or size and len(data) != int(size):
+        raise NewsError("Incomplete response.")
+    return bytes(data)
+
+
 def fetch(feed: str, page: int = 0, *, clock=None) -> bytes | Retrieval:
     """Two attempts, including redirects. Never accept a URL from an article."""
     target = endpoint(feed, page)
@@ -170,19 +187,7 @@ def fetch(feed: str, page: int = 0, *, clock=None) -> bytes | Retrieval:
                 continue
             if response.status in (502, 503, 504):
                 continue
-            if response.status != 200 or response.getheader("Content-Encoding", "identity") != "identity":
-                raise NewsError("Response unavailable.")
-            size = response.getheader("Content-Length")
-            if size is not None and (not re.fullmatch(r"[0-9]{1,8}", size) or int(size) > LIMIT):
-                raise NewsError("Invalid response size.")
-            data = bytearray()
-            while block := response.read1(65536):
-                if len(data) + len(block) > LIMIT or monotonic() > deadline:
-                    raise NewsError("Response limit reached.")
-                data.extend(block)
-            if monotonic() > deadline or size and len(data) != int(size):
-                raise NewsError("Incomplete response.")
-            data = bytes(data)
+            data = read_body(response, deadline)
             if revalidate:
                 media = response.getheader("Content-Type", "").split(";")[0].strip().lower()
                 allowed = ("text/xml", "application/xml", "application/rdf+xml", "application/rss+xml")
