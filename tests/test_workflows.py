@@ -13,7 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DAILY = "15 9 * * 1-5"
-WEEKLY = "15 23 * * 0"  # Reserved for later phases. It must not run yet.
+WEEKLY = "15 23 * * 0"
 PINS = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
@@ -64,7 +64,9 @@ def test_ci_is_read_only_and_checks_the_two_distributions():
     assert "--fixture tests/fixtures/frankfurter-rba.json" in script and "--dry-run" in script
     assert "python -m scripts.bnm --fixture" in script
     assert 'test "$GITHUB_BASE_REF" = fx-data' in script
-    assert 'test "$tracked" = data/public/rates.json' in script
+    assert 'if [ "$tracked" != data/public/rates.json ]; then' in script
+    assert 'test ! -L data/public/brief.json' in script
+    assert script.count("python -m scripts.weekly --fixture") == 2
     assert 'test ! -L data/public/rates.json' in script
     for forbidden in ("secrets.", "github.token", "--live", "--refresh", "git push", "--require-public"):
         assert forbidden not in str(CI)
@@ -99,13 +101,12 @@ def test_only_reviewed_actions_and_bounded_jobs():
 def test_daily_schedule_and_manual_default():
     events = REFRESH["on"]
     assert set(events) == {"schedule", "push", "workflow_dispatch"}
-    assert events["schedule"] == [{"cron": DAILY}]
+    assert events["schedule"] == [{"cron": DAILY}, {"cron": WEEKLY}]
     assert events["push"] == {"branches": ["main"]}
     mode = events["workflow_dispatch"]["inputs"]["mode"]
     assert mode["type"] == "choice" and mode["default"] == "dry-run"
-    assert mode["options"] == ["dry-run", "refresh", "deploy"]
+    assert mode["options"] == ["dry-run", "refresh", "deploy", "news-check", "news-publish"]
     assert WEEKLY in (ROOT / "AGENTS.md").read_text("utf-8")
-    assert WEEKLY not in str(REFRESH)
 
 
 @pytest.mark.parametrize("monday", [(2026, 1, 5), (2026, 7, 6)])
@@ -153,6 +154,9 @@ def context(event, mode="", **changes):
         "needs.verify.result": "success", "needs.refresh.result": "skipped",
         "needs.refresh.outputs.changed": "", "needs.refresh.outputs.data_sha": "",
         "needs.build.result": "success",
+        "vars.FX_WEEKLY_NEWS_ENABLED": "", "needs.news.result": "skipped",
+        "needs.news.outputs.candidate": "", "needs.weekly.result": "skipped",
+        "needs.weekly.outputs.changed": "", "needs.weekly.outputs.data_sha": "",
     } | changes
 
 
@@ -217,10 +221,11 @@ def test_pages_build_requires_literal_opt_in_before_data_checkout():
 
 def test_serial_writer_and_exact_state_pages_deployment():
     assert REFRESH["permissions"] == {}
-    assert set(JOBS) == {"verify", "refresh", "build", "deploy"}
+    assert set(JOBS) == {"verify", "refresh", "news", "weekly", "build", "deploy"}
     lock = REFRESH["concurrency"]
     assert lock["cancel-in-progress"] is False
-    assert "inputs.mode == 'dry-run' && github.run_id || 'production'" in lock["group"]
+    assert "inputs.mode == 'dry-run'" in lock["group"] and "&& github.run_id || 'production'" in lock["group"]
+    assert "inputs.mode == 'news-check'" in lock["group"] and "news-publish" not in lock["group"]
     writer, build, deploy = (JOBS[key] for key in ("refresh", "build", "deploy"))
     assert writer["needs"] == "verify" and writer["environment"] == "fx-rates"
     assert writer["permissions"] == {"contents": "write"}
@@ -237,10 +242,10 @@ def test_serial_writer_and_exact_state_pages_deployment():
         assert "git/ref/heads/fx-data" in commands(job)
         data = next(step["with"] for step in job["steps"] if step.get("with", {}).get("path") == "published")
         assert data["sparse-checkout"] == "/data/public/"
-    assert build["needs"] == ["verify", "refresh"]
+    assert build["needs"] == ["verify", "refresh", "news", "weekly"]
     assert build["permissions"] == {"contents": "read", "pages": "read"}
     assert build["steps"][0]["with"]["ref"] == "${{ github.sha }}"
-    assert "needs.refresh.outputs.data_sha || 'refs/heads/fx-data'" in str(build["steps"])
+    assert "needs.refresh.outputs.data_sha || needs.weekly.outputs.data_sha || 'refs/heads/fx-data'" in str(build["steps"])
     pages = next(step for step in build["steps"] if step.get("uses", "").startswith("actions/configure-pages@"))
     assert pages["with"]["enablement"] is False
     assert "scripts.build --require-public --check" in commands(build)
@@ -257,3 +262,100 @@ def test_serial_writer_and_exact_state_pages_deployment():
     assert action["uses"].startswith("actions/deploy-pages@")
     assert action["with"]["artifact_name"] == upload["with"]["name"]
     assert "github.run_attempt" in upload["with"]["name"]
+
+
+@pytest.mark.parametrize("enabled", ["", "false", "true"])
+@pytest.mark.parametrize("event, mode", [("schedule", ""), ("workflow_dispatch", "news-publish")])
+def test_weekly_routes_are_isolated_and_opt_in(enabled, event, mode):
+    flags = {"vars.FX_WEEKLY_NEWS_ENABLED": enabled}
+    ctx = context(event, mode, **flags)
+    if event == "schedule":
+        ctx["github.event.schedule"] = WEEKLY
+    assert gate("verify", ctx) == (event == "workflow_dispatch" or enabled == "true")
+    assert gate("news", ctx) == (enabled == "true")
+    assert not gate("refresh", ctx) and not gate("weekly", ctx) and not gate("build", ctx)
+    assert not gate("weekly", ctx | {"needs.news.result": "success"})
+    ctx.update({"needs.news.result": "success", "needs.news.outputs.candidate": "example"})
+    assert gate("weekly", ctx) == (enabled == "true")
+    assert not gate("weekly", ctx | {"needs.news.result": "failure"})
+    ctx.update({"needs.weekly.result": "success", "needs.weekly.outputs.data_sha": "a" * 40})
+    assert not gate("build", ctx)
+    ctx["needs.weekly.outputs.changed"] = "true"
+    assert gate("build", ctx) == (enabled == "true")
+    for change in ({"needs.news.result": "failure"}, {"needs.weekly.result": "skipped"},
+                   {"needs.weekly.result": "failure"}, {"needs.weekly.outputs.data_sha": ""},
+                   {"needs.refresh.result": "success"}, {"needs.verify.result": "failure"},
+                   {"vars.FX_PAGES_ENABLED": "false"}, {"active": False}):
+        assert not gate("build", ctx | change)
+    if event == "schedule":
+        wrong_trigger = ({"github.event.schedule": DAILY}, {"github.event.schedule": "0 1 * * *"})
+    else:
+        wrong_trigger = ({"inputs.mode": "dry-run"}, {"inputs.mode": "refresh"}, {"github.event_name": "push"})
+    for change in ({"github.repository": "fork/fx-lens"}, {"github.ref": "refs/heads/other"}, *wrong_trigger,
+                   {"vars.FX_PUBLIC_RATES_ENABLED": ""}, {"vars.FX_PUBLIC_RATES_ENABLED": "false"}):
+        assert all(not gate(job, ctx | change) for job in ("news", "weekly", "build"))
+    for event, mode in (("workflow_dispatch", "dry-run"), ("workflow_dispatch", "refresh"),
+                        ("workflow_dispatch", "deploy"), ("push", ""), ("pull_request", ""), ("schedule", "")):
+        other = context(event, mode, **flags)
+        assert not gate("news", other) and not gate("weekly", other)
+        if gate("refresh", other):
+            other.update({"needs.refresh.result": "success", "needs.refresh.outputs.changed": "true",
+                          "needs.refresh.outputs.data_sha": "b" * 40})
+            assert gate("build", other)
+    check = context("workflow_dispatch", "news-check", **flags) | {
+        "needs.news.result": "success", "needs.news.outputs.candidate": "example"}
+    assert gate("news", check) == (enabled == "true")
+    assert not any(gate(job, check) for job in ("refresh", "weekly", "build"))
+
+
+def test_weekly_handoff_never_interpolates_feed_text_into_shell():
+    fetch, writer = JOBS["news"], JOBS["weekly"]
+    assert fetch["needs"] == "verify" and writer["needs"] == ["verify", "news"]
+    assert fetch["permissions"] == {"contents": "read"} and "environment" not in fetch
+    assert writer["permissions"] == {"contents": "write"} and writer["environment"] == "fx-rates"
+    assert "github.token" not in str(fetch) and "git add" not in commands(fetch)
+    assert "scripts.weekly --candidate" in commands(fetch) and "--candidate" not in commands(writer)
+    assert writer["steps"][-1] == JOBS["refresh"]["steps"][-1]
+    assert writer["steps"][-1]["env"]["BASE_SHA"] == "${{ steps.data.outputs.commit }}"
+    for job in (fetch, writer):
+        assert job["steps"][0]["with"]["ref"] == "refs/heads/main"
+        assert 'test "$FX_WEEKLY_NEWS_ENABLED" = true' in commands(job)
+        assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands(job)
+        assert "scripts.public_rates --check-approval" in commands(job)
+        assert "${{" not in commands(job)
+    step = next(step for step in writer["steps"] if "--persist" in step.get("run", ""))
+    assert step["env"]["NEWS_CANDIDATE"] == "${{ needs.news.outputs.candidate }}"
+    assert step["env"]["FETCH_BASE"] == "${{ needs.news.outputs.base_sha }}"
+    assert 'test "$(git -C published rev-parse HEAD)" = "$FETCH_BASE"' in step["run"]
+    assert re.findall(r"git add .*", commands(writer)) == ["git add -- data/public/brief.json"]
+    assert commands(writer).index("--persist") < commands(writer).index("git add")
+
+
+@pytest.mark.parametrize("job,filename,other", [
+    ("refresh", "rates.json", "brief.json"), ("weekly", "brief.json", "rates.json"),
+])
+def test_real_review_step_only_commits_its_file_and_skips_repeats(tmp_path, job, filename, other):
+    # Exercise the YAML from a throwaway checkout. No remote or push step.
+    data = tmp_path / "data/public"
+    data.mkdir(parents=True)
+    env = {"GITHUB_WORKSPACE": str(ROOT), "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True, env=env).strip()
+
+    git("init", "-q")
+    (data / other).write_bytes(b"other\n")
+    git("add", "--", "data/public/" + other)
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "seed")
+    (data / filename).write_bytes(b"changed\n")
+    script = next(step["run"] for step in JOBS[job]["steps"] if "git add --" in step.get("run", ""))
+    for _ in range(2):
+        subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, check=True, env=env, capture_output=True)
+        assert git("rev-list", "--count", "HEAD") == "2"
+        assert git("diff", "--name-only", "HEAD^", "HEAD") == "data/public/" + filename
+        assert (data / other).read_bytes() == b"other\n"
+    tree = next(step["run"] for step in JOBS[job]["steps"] if "git ls-tree" in step.get("run", ""))
+    subprocess.run(["bash", "-e", "-c", tree], cwd=tmp_path, check=True, env=env)
+    (data / "unapproved.json").write_text("extra")
+    git("add", "--", "data/public/unapproved.json")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "extra")
+    assert subprocess.run(["bash", "-e", "-c", tree], cwd=tmp_path, env=env).returncode != 0

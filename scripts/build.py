@@ -10,9 +10,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urljoin
 
-from . import key_guard
+from . import brief, key_guard, weekly
 from .demo_rates import demo_rates
-from .public_rates import PERTH, PUBLIC, public_rates
+from .public_rates import PERTH, PUBLIC, public_rates, safe_path
 from .rates import RateError, Rates, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ WEB = (
     "index.html", "mark.svg", "css/base.css", "css/dashboard.css",
     "js/main.js", "js/analysis/ranges.js", "js/analysis/rates.js", "js/i18n/index.js",
     "js/renderers/chart.js", "js/renderers/dashboard.js", "js/renderers/calculators.js",
-    "js/utils/dates.js", "js/utils/snapshot.js",
+    "js/utils/dates.js", "js/utils/snapshot.js", "js/utils/brief.js", "js/renderers/weekly.js",
 )
 VENDOR = {
     "vendor/echarts-6.1.0/echarts.common.min.js": "61f13280aba3161f77fc801bf5f9c786f55f10432153a0683fc5cc0700b013d5",
@@ -30,6 +30,7 @@ VENDOR = {
     "vendor/ibm-plex-sans-5.3.1/LICENSE": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
 }
 DEMO = "data/demo-rates.json"
+DEMO_BRIEF = "data/demo-brief.json"
 PREVIEW = "data/bnm-preview.json"
 PAGES_BASE = "https://dae-y.github.io/fx-lens/"
 BLOCKED = re.compile(
@@ -66,10 +67,13 @@ def select_mode(files: dict[str, bytes], mode: str) -> None:
     marker = b'data-snapshot="unavailable"'
     if files["index.html"].count(marker) != 1:
         raise BuildError("Missing or ambiguous snapshot mode.")
-    files["index.html"] = files["index.html"].replace(marker, f'data-snapshot="{mode}"'.encode())
+    attributes = f'data-snapshot="{mode}"'
+    if brief.PUBLIC in files or DEMO_BRIEF in files:
+        attributes += ' data-weekly="available"'
+    files["index.html"] = files["index.html"].replace(marker, attributes.encode())
     if mode in ("public", "unavailable"):
-        # Ship only the public endpoint and omit the local preview captions.
-        for name in ("js/utils/snapshot.js", "js/i18n/index.js"):
+        # Keep local endpoints and preview captions out of public builds.
+        for name in ("js/utils/snapshot.js", "js/utils/brief.js", "js/i18n/index.js"):
             lines = files[name].splitlines(keepends=True)
             files[name] = b"".join(line for line in lines if not line.rstrip().endswith(b"// local-only"))
 
@@ -86,9 +90,16 @@ def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, by
     mode = "unavailable"
     if demo:
         files[DEMO] = demo_rates()
+        files[DEMO_BRIEF] = brief.encode(weekly.demo()[0])
         mode = "demo"
     elif require_public:
-        files[PUBLIC] = bnm_json(public_rates(root, datetime.now(PERTH)))
+        now = datetime.now(PERTH)
+        rates = public_rates(root, now)
+        files[PUBLIC] = bnm_json(rates)
+        path = safe_path(root, "published/" + brief.PUBLIC)
+        list_files(path.parent, {"rates.json", "brief.json"})
+        if path.exists():
+            files[brief.PUBLIC] = brief.encode(brief.validate(weekly.read(path), rates, now))
         mode = "public"
     select_mode(files, mode)
     return files
@@ -136,6 +147,8 @@ def check_paths(files: dict[str, bytes]) -> None:
             asset = url.removeprefix(PAGES_BASE)
             # The shared loader only requests the selected snapshot.
             if name == "js/utils/snapshot.js" and asset in {PUBLIC, DEMO, PREVIEW} and asset not in files:
+                continue
+            if name == "js/utils/brief.js" and asset in {brief.PUBLIC, DEMO_BRIEF} and asset not in files:
                 continue
             if asset not in files:
                 raise BuildError("Unresolved asset reference.")
@@ -185,7 +198,7 @@ def build(root: Path, demo: bool, check_only: bool = False, *, require_public: b
     output = root / "dist"
     files = assets(root, demo, require_public)
     if not check_only:
-        write_site(output, files, {*WEB, *VENDOR, DEMO, PUBLIC})
+        write_site(output, files, {*WEB, *VENDOR, DEMO, DEMO_BRIEF, PUBLIC, brief.PUBLIC})
     check(output, files)
     return len(files)
 
@@ -199,7 +212,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         count = build(ROOT, args.demo, args.check, require_public=args.require_public)
-    except (BuildError, RateError, key_guard.Blocked, OSError, UnicodeError):
+    except (BuildError, RateError, brief.NewsError, key_guard.Blocked, OSError, UnicodeError):
         print("Site check failed. Verify inputs, dependencies and the dist allowlist.")
         return 1
     label = "demo" if args.demo else "public" if args.require_public else "production"

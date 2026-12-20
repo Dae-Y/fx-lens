@@ -4,6 +4,8 @@ import { chooseLanguage, copy, formatters } from "./i18n/index.js";
 import { renderAmount, renderSimulator } from "./renderers/calculators.js";
 import { renderEdition, renderLanguage, renderPeriod, renderView } from "./renderers/dashboard.js";
 import { loadSnapshot } from "./utils/snapshot.js";
+import { loadBrief } from "./utils/brief.js";
+import { renderWeekly } from "./renderers/weekly.js";
 
 function preference(name) {
   try {
@@ -29,6 +31,8 @@ let language = chooseLanguage(preference("language"), navigator.language);
 let fmt = formatters(language);
 let status = "loading";
 let snapshot;
+let edition;
+let weeklyState = "loadingWeek";
 let selected;
 let available;
 let period;
@@ -59,6 +63,7 @@ function render() {
   }
   renderEdition(snapshot, text, fmt, mode);
   updatePeriod();
+  renderWeekly(edition, weeklyState, text, fmt);
 }
 
 async function load() {
@@ -76,6 +81,15 @@ async function load() {
     status = "failed";
   }
   render();
+  if (!snapshot) return;
+  try {
+    const available = document.documentElement.dataset.weekly === "available";
+    edition = await loadBrief(mode, available, snapshot.rows);
+    weeklyState = "noWeek";
+  } catch {
+    weeklyState = "weekFailed";
+  }
+  renderWeekly(edition, weeklyState, copy[language], fmt);
 }
 
 for (const range of RANGES) {

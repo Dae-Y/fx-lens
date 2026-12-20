@@ -31,9 +31,13 @@ jobs:
           test -z "$ignored"
           tracked=$(git ls-files -- data/ published/ dist/ ':(icase,glob)**/*.zip')
           if [ -n "$tracked" ]; then
-            # A reviewed recovery PR may restore the public file on fx-data.
+            # A reviewed recovery PR may restore public files on fx-data.
             test "$GITHUB_BASE_REF" = fx-data
-            test "$tracked" = data/public/rates.json
+            if [ "$tracked" != data/public/rates.json ]; then
+              test "$tracked" = $'data/public/brief.json\ndata/public/rates.json'
+              test -f data/public/brief.json
+              test ! -L data/public/brief.json
+            fi
             test -f data/public/rates.json
             test ! -L data/public/rates.json
           fi
@@ -51,6 +55,8 @@ jobs:
         run: |
           python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18 --dry-run
           python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
+          python -m scripts.weekly --fixture
+          python -m scripts.weekly --fixture
       - name: Check both distributions and project-relative paths
         run: |
           python -m scripts.build --demo

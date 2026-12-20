@@ -231,3 +231,30 @@ output { display: block; line-height: 1.35; padding-block: 8px; color: var(--ink
   .targets tr > :first-child { width: 26%; }
   .targets th span { font-size: .875rem; }
 }
+
+#weekly { border-top: 1px solid var(--line); padding-block: 18px; }
+#weekly header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+#week-dates, #week-move { font-size: .94rem; }
+#week-move { margin-left: auto; }
+#week-state, #week-credit, #week-note, #releases time { color: var(--muted); font-size: .88rem; }
+#week-state { margin-top: 4px; }
+#releases { padding: 0; margin: 0; list-style: none; font-size: .96rem; }
+#releases li {
+  display: grid;
+  grid-template-columns: 6rem 7rem minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: baseline;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+#releases a { text-decoration: underline 1px; }
+#releases a:hover, #releases a:focus-visible { text-decoration-thickness: 2px; }
+#releases sup { margin-left: 2px; line-height: 0; font-weight: 650; }
+#week-note, #week-credit:not(:empty) { margin-top: 10px; }
+@media (max-width: 760px) {
+  #week-move { margin-left: 0; flex-basis: 100%; }
+}
+@media (max-width: 560px) {
+  #releases li { grid-template-columns: 5rem 1fr; }
+  #releases li div { grid-column: 1 / -1; }
+}

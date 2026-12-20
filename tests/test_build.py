@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 
 import pytest
 
-from scripts import bnm, build, preview_bnm, public_rates
+from scripts import bnm, brief, build, news_sources, preview_bnm, preview_weekly, public_rates, weekly
 from scripts.rates import BNM_CREDIT, BNM_LICENCE, Pair, RateError, decode_json, write_snapshot
 
 BASE = "https://dae-y.github.io/fx-lens/"
@@ -37,7 +37,7 @@ def test_offline_demo_is_reproducible_and_complete(site):
     assert b'data-snapshot="demo"' in (dist / "index.html").read_bytes()
     build.build(site, demo=True)
     assert before == (dist / build.DEMO).read_bytes()
-    assert build.build(site, demo=True, check_only=True) == 19
+    assert build.build(site, demo=True, check_only=True) == 22
 
 
 def test_production_excludes_legacy_data_and_removes_prior_demo(site):
@@ -50,7 +50,7 @@ def test_production_excludes_legacy_data_and_removes_prior_demo(site):
     dist = site / "dist"
     assert not (dist / "data").exists()
     assert b'data-snapshot="unavailable"' in (dist / "index.html").read_bytes()
-    assert build.build(site, demo=False, check_only=True) == 18
+    assert build.build(site, demo=False, check_only=True) == 20
     assert all(b"unapproved" not in (dist / name).read_bytes() for name in (*build.WEB, *build.VENDOR))
 
 
@@ -67,8 +67,8 @@ def test_approved_path_still_requires_validated_non_fixture_provenance(site, app
     write_snapshot(path, values, "bnm", day)
     build.build(site, demo=False)
     assert not (site / "dist/data").exists()
-    assert build.build(site, demo=False, require_public=True) == 19
-    assert build.build(site, demo=False, require_public=True, check_only=True) == 19
+    assert build.build(site, demo=False, require_public=True) == 21
+    assert build.build(site, demo=False, require_public=True, check_only=True) == 21
     assert (site / "dist" / build.PUBLIC).read_bytes() == path.read_bytes()
     assert b'data-snapshot="public"' in (site / "dist/index.html").read_bytes()
     assert not (site / "dist" / build.DEMO).exists()
@@ -89,7 +89,7 @@ def test_pages_contains_one_public_feed_with_standalone_credit(site, approved_ch
         dist = site / "dist"
         files = {p.relative_to(dist).as_posix(): p.read_bytes() for p in dist.rglob("*") if p.is_file()}
         assert files.keys() == {*build.WEB, *build.VENDOR} | ({build.PUBLIC} if public else set())
-        for label in ("BNM local preview", "BNM 로컬 미리보기", build.PREVIEW, build.DEMO):
+        for label in ("BNM local preview", "BNM 로컬 미리보기", build.PREVIEW, build.DEMO, build.DEMO_BRIEF):
             assert all(label.encode() not in raw for raw in files.values())
         assert BNM_LICENCE.encode() in files["js/utils/snapshot.js"]
         assert b"CC BY 4.0" in files["index.html"]
@@ -166,8 +166,8 @@ def test_preview_is_explicit_local_and_separate_from_all_other_builds(proposed_s
     data = decode_json((output / build.PREVIEW).read_bytes())
     assert data["provider"] == "BNM" and data["origin"] == "bnm"
     assert data["as_of"] == "2026-12-18" and len(data["rows"]) == 2
-    assert build.build(root, demo=True, check_only=True) == 19
-    assert build.build(root, demo=False) == 18
+    assert build.build(root, demo=True, check_only=True) == 22
+    assert build.build(root, demo=False) == 20
     assert not (root / "dist/data").exists()
     assert (root / "published" / build.PUBLIC).read_bytes() == b"do-not-publish"
     # An enabled repository variable alone still cannot publish the preview.
@@ -222,7 +222,7 @@ def test_links_and_imports_stay_under_project_subpath(site):
             url = urljoin(BASE + name, target)
             assert url.startswith(BASE)
             relative = url.removeprefix(BASE)
-            assert (dist / relative).is_file() or relative in {build.PUBLIC, build.PREVIEW}
+            assert (dist / relative).is_file() or relative in {build.PUBLIC, build.PREVIEW, brief.PUBLIC}
     html = (dist / "index.html").read_text("utf-8")
     ids = re.findall(r'\bid="([^"]+)"', html)
     assert len(set(ids)) == len(ids)
@@ -300,6 +300,9 @@ def test_public_check_rejects_contamination_and_preserves_last_build(site, appro
         path = site / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"private-canary")
+    with pytest.raises(ValueError):
+        build.build(site, demo=False, require_public=True)
+    (site / "published" / brief.PUBLIC).unlink()
     build.build(site, demo=False, require_public=True)
     dist = site / "dist"
     verified = (dist / build.PUBLIC).read_bytes()
@@ -329,3 +332,99 @@ def test_public_check_rejects_contamination_and_preserves_last_build(site, appro
         getattr(dist / build.PUBLIC, link)(outside)
         with pytest.raises(build.BuildError):
             build.build(site, demo=False, require_public=True, check_only=True)
+
+
+def test_optional_weekly_file_and_malformed_update(site, approved_checkout, monkeypatch):
+    build.datetime.now.return_value = weekly.DEMO_TIME
+    values = {date(2026, 12, 17): Pair(0.6, 900), date(2026, 12, 18): Pair(0.62, 899)}
+    write_snapshot(approved_checkout, values, "bnm", weekly.DEMO_TIME.date())
+    root = site / "dist"
+    path = approved_checkout.with_name("brief.json")
+    note = site / "local-notes.md"
+    note.write_bytes(b"PRIVATE-SYNTHETIC-MARKER")
+    assert build.build(site, False, require_public=True) == 21
+    assert b"data-weekly" not in (root / "index.html").read_bytes()
+    edition = brief.collect(weekly.DEMO_TIME, values, reader=weekly.sample)
+    assert weekly.persist(site, brief.encode(edition), values, weekly.DEMO_TIME)
+    assert build.build(site, False, require_public=True) == 22
+    assert build.build(site, False, True, require_public=True) == 22
+    expected = {*build.WEB, *build.VENDOR, build.PUBLIC, brief.PUBLIC}
+    assert build.list_files(root, expected) == expected
+    assert all(note.read_bytes() not in (root / name).read_bytes() for name in expected)
+    assert b'data-weekly="available"' in (root / "index.html").read_bytes()
+    assert (root / brief.PUBLIC).read_bytes() == path.read_bytes()
+    original = path.read_bytes()
+    for bad in (b"{}", b"not-json", original.replace(b'"sources"', b'"fixture"'),
+                brief.encode(edition | {"private": "extra"})):
+        path.write_bytes(bad)
+        with pytest.raises(ValueError):
+            build.build(site, False, require_public=True)
+        assert (root / brief.PUBLIC).read_bytes() == original
+    path.write_bytes(original)
+    extra = path.with_name("other.json")
+    extra.write_bytes(b"extra")
+    with pytest.raises(build.BuildError):
+        build.build(site, False, require_public=True)
+    extra.unlink()
+    path.unlink()
+    path.symlink_to(note)
+    with pytest.raises(RateError):
+        build.build(site, False, require_public=True)
+
+
+def test_demo_only_has_synthetic_releases(site):
+    build.build(site, True)
+    dist = site / "dist"
+    assert build.list_files(dist, {*build.WEB, *build.VENDOR, build.DEMO, build.DEMO_BRIEF})
+    assert (dist / build.DEMO_BRIEF).read_bytes() == brief.encode(weekly.demo()[0])
+    assert not (dist / brief.PUBLIC).exists()
+    assert b"data-weekly" in (dist / "index.html").read_bytes()
+    build.build(site, False)
+    assert not (dist / "data").exists()
+
+
+def test_weekly_preview_is_isolated_repeatable_and_safe_on_failure(site, approved_checkout, monkeypatch):
+    now = weekly.DEMO_TIME
+    rates = {date(2026, 12, 17): Pair(0.6, 900), date(2026, 12, 18): Pair(0.62, 899)}
+    monkeypatch.setattr(preview_weekly, "local_rates", Mock(return_value=rates))
+    monkeypatch.setattr(news_sources, "fetch", weekly.sample)
+    monkeypatch.delenv("FX_PUBLIC_RATES_ENABLED", raising=False)
+    monkeypatch.delenv("FX_WEEKLY_NEWS_ENABLED", raising=False)
+    build.build(site, demo=True)
+    output = site / preview_weekly.OUTPUT
+    preview = preview_weekly.preview
+    data = preview(site, now, live=True, start=date(2026, 12, 14))
+    assert data["origin"] == "sources" and data["verified_at"] == now.isoformat()
+    assert b'data-snapshot="preview" data-weekly="available"' in (output / "index.html").read_bytes()
+    assert build.list_files(output, preview_weekly.ALLOWED) == preview_weekly.ALLOWED
+    assert not approved_checkout.exists() and not approved_checkout.with_name("brief.json").exists()
+    assert build.build(site, demo=True, check_only=True) == 22
+    path = output / brief.PUBLIC
+    before = path.stat()
+    assert preview(site, now + timedelta(hours=1), live=True) == data
+    assert path.stat().st_ino == before.st_ino and path.stat().st_mtime_ns == before.st_mtime_ns
+    monkeypatch.setattr(news_sources, "fetch", Mock(side_effect=TimeoutError))
+    with pytest.raises(brief.NewsError):
+        preview(site, now, live=True)
+    assert preview(site, now, live=False) == data
+    assert path.read_bytes() == brief.encode(data)
+    (output / build.DEMO).write_bytes(b"unexpected")
+    for live in (True, False):
+        with pytest.raises(build.BuildError):
+            preview(site, now, live=live)
+    assert not approved_checkout.exists()
+
+
+def test_weekly_preview_rejects_unapproved_rates_before_news(proposed_site, monkeypatch):
+    monkeypatch.setattr(news_sources, "fetch", Mock(side_effect=AssertionError))
+    with pytest.raises(brief.NewsError):
+        preview_weekly.preview(proposed_site, weekly.DEMO_TIME, live=True)
+    assert not (proposed_site / preview_weekly.OUTPUT).exists()
+
+
+def test_weekly_preview_rejects_linked_output_before_reading_rates(site, approved_checkout, monkeypatch):
+    (site / ".cache").symlink_to(site / "dist", target_is_directory=True)
+    monkeypatch.setattr(preview_weekly, "local_rates", Mock(side_effect=AssertionError))
+    with pytest.raises(RateError):
+        preview_weekly.preview(site, weekly.DEMO_TIME, live=True)
+    assert not (site / "dist").exists()

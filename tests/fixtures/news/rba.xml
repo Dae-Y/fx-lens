@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <item>
+    <title>Sample monetary policy statement</title>
+    <link>https://www.rba.gov.au/media-releases/2026/mr-26-900.html?utm_source=example</link>
+    <dc:date>2026-12-18T14:01+10:00</dc:date>
+    <description>Ignored fixture text</description>
+  </item>
+</rdf:RDF>

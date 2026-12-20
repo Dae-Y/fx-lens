@@ -7,19 +7,21 @@ import { promisify } from "node:util";
 import "../vendor/echarts-6.1.0/echarts.common.min.js";
 import { parseAmount } from "../js/analysis/rates.js";
 import { RANGES, availableRanges, chooseRange, periodFor } from "../js/analysis/ranges.js";
+import { loadBrief, validateBrief, perthDay } from "../js/utils/brief.js";
+import { renderWeekly } from "../js/renderers/weekly.js";
 import { chooseLanguage, copy, formatters } from "../js/i18n/index.js";
 import { chartOptions } from "../js/renderers/chart.js";
 import { renderAmount, renderSimulator } from "../js/renderers/calculators.js";
 import { renderEdition, renderPeriod } from "../js/renderers/dashboard.js";
 import { DAY, malaysiaToday, monthsBefore, previousWeek, timestamp } from "../js/utils/dates.js";
-import { isStale, loadSnapshot, validateSnapshot } from "../js/utils/snapshot.js";
+import { BNM_LICENCE, isStale, loadSnapshot, validateSnapshot } from "../js/utils/snapshot.js";
 
 // Exercise the same Python output as the offline CLI, without a pre-existing cache.
 const { stdout } = await promisify(execFile)("python3", ["-c", `
 import json
 from datetime import date
 from pathlib import Path
-from scripts import bnm
+from scripts import bnm, weekly
 from scripts.demo_rates import demo_rates
 from scripts.frankfurter import normalise
 from scripts.rates import snapshot
@@ -27,9 +29,9 @@ raw = Path("tests/fixtures/frankfurter-rba.json").read_bytes()
 data = normalise(raw, [date(2026, 12, 17), date(2026, 12, 18)])
 last = date(2026, 12, 18)
 middle = bnm.normalise(Path("tests/fixtures/bnm-1200.csv").read_bytes(), date(2026, 12, 17), last, last)
-print(json.dumps([snapshot(data, "fixture"), json.loads(demo_rates()), snapshot(middle, "bnm")]))
+print(json.dumps([snapshot(data, "fixture"), json.loads(demo_rates()), snapshot(middle, "bnm"), weekly.demo()[0]]))
 `], { cwd: new URL("../", import.meta.url) });
-const [sample, demo, publicShape] = JSON.parse(stdout);
+const [sample, demo, publicShape, demoBrief] = JSON.parse(stdout);
 
 const privateShape = {
   ...sample, origin: "frankfurter", provider: "RBA", attribution: "Source: RBA 2026",
@@ -45,6 +47,7 @@ function textFields(t) {
       dataset: {}, style: {}, parentElement: {},
       setAttribute(key, value) { this[key] = String(value); },
       replaceChildren(...rows) { this.rows = rows; },
+      append(...values) { this.rows.push(...values); },
     }]));
   fields.ranges.querySelectorAll = () => [];
   fields.amount.value = "1,000";
@@ -55,7 +58,14 @@ function textFields(t) {
   globalThis.document = {
     getElementById: (id) => fields[id],
     querySelectorAll: (selector) => selector === ".quick button" ? fields.quick : [],
-    createElement: () => ({ cells: [], append(...cells) { this.cells.push(...cells.map((c) => c.textContent)); } }),
+    createElement: (tag) => ({
+      tag, cells: [], children: [],
+      setAttribute(key, value) { this[key] = String(value); },
+      append(...cells) {
+        this.children.push(...cells);
+        this.cells.push(...cells.map((c) => c.textContent));
+      },
+    }),
   };
   t.after(() => { delete globalThis.document; });
   return fields;
@@ -64,8 +74,10 @@ function textFields(t) {
 test("Korean and Australian English have matching interface keys and range labels", () => {
   assert.deepEqual(Object.keys(copy.ko).sort(), Object.keys(copy.en).sort());
   assert.deepEqual(Object.keys(copy.ko.explanations).sort(), Object.keys(copy.en.explanations).sort());
+  assert.deepEqual(Object.keys(copy.ko.releases).sort(), Object.keys(copy.en.releases).sort());
   for (const key of Object.keys(copy.ko)) assert.equal(typeof copy.ko[key], typeof copy.en[key], key);
-  assert.doesNotMatch(html, /class="news"|id="weekly"|<details[^>]*\bopen\b/);
+  assert.match(html, /class="conversion"[\s\S]+id="weekly"[\s\S]+id="simulator"/);
+  assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
   assert.deepEqual([...html.matchAll(/<button type="button" value="(\d+)"/g)].map((m) => Number(m[1])),
     [1000, 10000, 50000]);
   assert.match(html, /id="reference" value="930"/);
@@ -328,7 +340,11 @@ test("each range refreshes quotes, contributions, historical amounts, period and
   }
 });
 
-test("the range buttons switch 1M → 6M → 1M without retaining the previous window", async (t) => {
+for (const weekly of ["absent", "invalid", "available"]) {
+  test("1M → 6M → 1M with weekly releases " + weekly, (t) => exerciseRanges(t, weekly));
+}
+
+async function exerciseRanges(t, weekly) {
   // Synthetic quotes switch from opposing effects to two negative contributions.
   const quotes = {
     "2026-06-18": [0.70, 1120], "2026-11-18": [0.65, 910], "2026-12-18": [0.60, 900],
@@ -342,9 +358,12 @@ test("the range buttons switch 1M → 6M → 1M without retaining the previous w
   const buttons = [];
   const events = { addEventListener(type, fn) { this[type] = fn; } };
   for (const field of [...Object.values(fields), ...fields.quick]) Object.assign(field, events);
-  document.documentElement = { dataset: { snapshot: "public" } };
+  document.documentElement = { dataset: {
+    snapshot: weekly === "available" ? "demo" : "public",
+    weekly: weekly === "absent" ? undefined : "available",
+  } };
   const create = document.createElement;
-  document.createElement = () => ({ ...create(), ...events, setAttribute: fields.plot.setAttribute });
+  document.createElement = (tag) => ({ ...create(tag), ...events, setAttribute: fields.plot.setAttribute });
   document.createDocumentFragment = () => ({ rows: [], append(row) { this.rows.push(row.cells); } });
   fields.ranges.append = (button) => buttons.push(button);
   fields.ranges.querySelectorAll = () => buttons;
@@ -360,19 +379,36 @@ test("the range buttons switch 1M → 6M → 1M without retaining the previous w
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
   }
-  const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: () => data }));
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => ({
+    ok: true, json: () => {
+      if (url.pathname.endsWith("brief.json")) return weekly === "available" ? demoBrief : { invalid: true };
+      return weekly === "available" ? { ...demo, rows, coverage_start: rows[0].date } : data;
+    },
+  }));
   let points;
   t.mock.method(globalThis.echarts, "init", () => ({
     resize() {}, setOption(option) { points = option.series[0].data; },
   }));
-  await import("../js/main.js");
+  await import("../js/main.js?weekly=" + weekly);
   await new Promise((resolve) => setImmediate(resolve));
 
   const fmt = formatters("ko");
   const value = (id) => fields[id].textContent;
   const click = (range) => buttons.find((button) => button.value === range).click();
+  const originalRows = fields.releases.rows;
   for (const [index, range] of ["1M", "6M", "1M"].entries()) {
     if (index) click(range);
+    if (weekly === "available") {
+      assert.equal(value("week-dates"), "2026년 12월 14일–20일");
+      assert.equal(fields.releases.rows, originalRows);
+      assert.equal(value("week-state"), "예시 자료 · 원문 링크 없음");
+      assert.equal(value("week-note"), "* 12월 18일 환율 기준 시점 이후 발표");
+      assert.equal(fields.releases.rows.length, 3);
+      const initial = rows.find((r) => r.date === "2026-12-11").aud_krw;
+      assert.equal(value("week-move"), "주간 변동 · 12월 11일 → 18일 · A$1당 " + fmt.signedWon(900 - initial));
+    } else {
+      assert.equal(value("week-state"), weekly === "absent" ? copy.ko.noWeek : copy.ko.weekFailed);
+    }
     const six = range === "6M";
     const window = rows.filter((row) => row.date >= (six ? "2026-06-18" : "2026-11-18"));
     const first = window[0];
@@ -409,8 +445,8 @@ test("the range buttons switch 1M → 6M → 1M without retaining the previous w
   assert.equal(table.length, rows.length - 1);
   assert.equal(table.at(-1)[0], fmt.date("2026-06-18"));
   assert.equal(value("difference"), "−30,000원");
-  assert.equal(fetch.mock.callCount(), 1);
-});
+  assert.equal(fetch.mock.callCount(), weekly === "absent" ? 1 : 2);
+}
 
 test("opposite effects share a scale and a stronger won lowers the AUD/KRW quote", (t) => {
   const fields = textFields(t);
@@ -557,4 +593,187 @@ test("the pinned chart engine accepts all ranges at narrow and wide widths witho
       chart.dispose();
     }
   }
+});
+
+
+test("weekly links keep the source language, dates and credits in both interfaces", (t) => {
+  const fields = textFields(t);
+  const data = { ...demoBrief, origin: "sources", status: "partial", incomplete: ["rba"] };
+  const edition = validateBrief(data, "public", demo.rows, new Date("2026-12-21T00:00:00Z"));
+  for (const lang of ["ko", "en"]) {
+    const fmt = formatters(lang);
+    const text = copy[lang];
+    renderWeekly(edition, "noWeek", text, fmt, "2026-12-29");
+    assert.equal(fields["week-dates"].textContent, lang === "ko" ? "2026년 12월 14일–20일" : "14–20 Dec 2026");
+    const labels = lang === "ko" ? ["수출입물가", "통화정책 성명", "고용동향"] :
+      ["Export and import prices", "Monetary policy statement", "Labour force"];
+    assert.equal(fields["week-note"].hidden, false);
+    assert.equal(fields["week-note"].textContent, lang === "ko"
+      ? "* 12월 18일 환율 기준 시점 이후 발표" : "* Published after the 18 Dec rate was recorded.");
+    const notes = fields["week-state"].textContent;
+    for (const part of [text.olderWeek, text.partialWeek, fmt.date("2026-12-21")]) assert.ok(notes.includes(part));
+    for (const [index, row] of fields.releases.rows.entries()) {
+      const source = data.sources[index];
+      const [date, publisher, details] = row.children;
+      const [link, later] = details.children;
+      assert.equal(date.dateTime, source.published_at);
+      assert.equal(publisher.textContent, index ? source.publisher : text.bok);
+      assert.equal(link.tag, "a");
+      assert.equal(link.lang, fmt.locale);
+      assert.equal(link.hreflang, source.language);
+      assert.equal(link.title, index ? source.title : undefined);
+      assert.equal(link.textContent, labels[index]);
+      assert.equal(link.href, source.url);
+      assert.equal(link.rel, "noreferrer");
+      assert.equal(link["aria-describedby"], publisher.id + " " + date.id + (source.later ? " week-note" : ""));
+      assert.equal(later?.tag, source.later ? "sup" : undefined);
+      assert.equal(later?.["aria-hidden"], source.later ? "true" : undefined);
+      assert.equal(later?.textContent, source.later ? "*" : undefined);
+    }
+    assert.match(fields["week-credit"].rows[0], /Source: RBA 2026.*Australian Bureau of Statistics/);
+    assert.equal(fields["week-credit"].rows[1].href, BNM_LICENCE);
+    const empty = validateBrief({ ...data, status: "empty", sources: [], incomplete: [] },
+      "public", demo.rows, new Date("2026-12-21T00:00:00Z"));
+    renderWeekly(empty, "noWeek", text, fmt, "2026-12-21");
+    assert.ok(fields["week-state"].textContent.includes(text.noReleases));
+    assert.equal(fields.releases.rows.length, 0);
+    assert.equal(fields["week-note"].hidden, true);
+    assert.equal(fields["week-note"].textContent, "");
+    const alone = validateBrief({ ...demoBrief, rates_as_of: "2026-12-11", rate_start: "2026-12-11", rate_end: "2026-12-11",
+      sources: demoBrief.sources.map((item) => ({ ...item, later: true })) },
+      "demo", demo.rows.filter((r) => r.date <= "2026-12-11"));
+    renderWeekly(alone, "noWeek", text, fmt);
+    assert.equal(fields["week-move"].textContent, text.noWeekMove);
+    assert.ok(fields.releases.rows.every((r) => !r.children[2].children[0].href));
+    const noBaseline = validateBrief({ ...demoBrief, rate_start: null, rate_end: null,
+      rates_as_of: "2026-12-21", verified_at: "2026-12-21T17:00:00+08:00",
+      sources: [{ ...demoBrief.sources[0], later: false }] }, "demo", [{ date: "2026-12-21" }]);
+    renderWeekly(noBaseline, "noWeek", text, fmt);
+    assert.equal(fields.releases.rows[0].children[2].children.length, 1);
+    assert.equal(fields["week-note"].hidden, true);
+  }
+});
+
+test("weekly loading stays under the project path and skips absent files", async () => {
+  assert.equal(perthDay(new Date("2026-12-20T16:00:00Z")), "2026-12-21");
+  assert.equal(await loadBrief("public", false, demo.rows, () => assert.fail("unexpected request")), null);
+  await assert.rejects(loadBrief("public", true, demo.rows, async (url, options) => {
+    assert.equal(url.href, new URL("../data/public/brief.json", import.meta.url).href);
+    assert.deepEqual(options, { mode: "same-origin", credentials: "omit", redirect: "error" });
+    return { ok: false };
+  }));
+  const edition = await loadBrief("demo", true, demo.rows, async (url) => {
+    assert.equal(url.href, new URL("../data/demo-brief.json", import.meta.url).href);
+    return { ok: true, json: () => demoBrief };
+  });
+  assert.deepEqual(edition.data, demoBrief);
+});
+
+test("unsafe weekly data is rejected before creating any anchors", () => {
+  const check = (data) => validateBrief(data, "demo", demo.rows);
+  for (const edit of [
+    { extra: true }, { status: "empty" }, { week_start: "2026-12-15" }, { rate_end: "2026-12-21" },
+    { verified_at: "2026-12-20T19:00:00Z" }, { incomplete: ["rba"] }, { origin: "sources" },
+    { sources: [...demoBrief.sources, demoBrief.sources[0]] },
+  ]) assert.throws(() => check({ ...demoBrief, ...edit }));
+  for (const edit of [
+    { url: "javascript:alert(1)" }, { url: "https://www.bok.or.kr.invalid/" },
+    { url: demoBrief.sources[0].url.replace("www.", "owner@www.") },
+    { url: demoBrief.sources[0].url + "&next=evil" }, { title: "Unapproved title" }, { language: "en" },
+    { later: false }, { id: 1 }, { published_at: "2026-12-21T11:00:00+08:00" }, { body: "unsafe" },
+  ]) assert.throws(() => check({ ...demoBrief, sources: [{ ...demoBrief.sources[0], ...edit }] }));
+  for (const title of ["<img src=x>", "unsafe\u202e", "https://bad.invalid", ""]) {
+    assert.throws(() => check({ ...demoBrief, sources: [{ ...demoBrief.sources[1], title }] }));
+  }
+});
+
+test("weekly intervals retain both months and years where needed", () => {
+  const ko = formatters("ko");
+  const en = formatters("en");
+  assert.equal(ko.interval("2026-11-30", "2026-12-06"), "2026년 11월 30일–12월 6일");
+  assert.equal(en.interval("2026-11-30", "2026-12-06"), "30 Nov–6 Dec 2026");
+  assert.equal(ko.interval("2026-12-28", "2027-01-03"), "2026년 12월 28일–2027년 1월 3일");
+  assert.equal(en.interval("2026-12-28", "2027-01-03"), "28 Dec 2026–3 Jan 2027");
+  assert.equal(ko.interval("2026-12-25", "2027-01-01", true), "2026년 12월 25일 → 2027년 1월 1일");
+  assert.equal(en.interval("2026-11-27", "2026-12-04", true), "27 Nov → 4 Dec");
+});
+
+test("synthetic releases are plain text with one shared note and no verification date", (t) => {
+  const fields = textFields(t);
+  const edition = validateBrief(demoBrief, "demo", demo.rows);
+  for (const lang of ["ko", "en"]) {
+    renderWeekly(edition, "noWeek", copy[lang], formatters(lang), "2027-01-25");
+    assert.equal(fields["week-state"].textContent, lang === "ko"
+      ? "예시 자료 · 원문 링크 없음" : "Sample releases · Links disabled");
+    assert.equal(fields["week-move"].textContent, lang === "ko"
+      ? "주간 변동 · 12월 11일 → 18일 · A$1당 −0.57원" : "Weekly change · 11 → 18 Dec · −₩0.57 per A$1");
+    assert.deepEqual(fields["week-credit"].rows, []);
+    for (const [i, row] of fields.releases.rows.entries()) {
+      const [label, marker] = row.children[2].children;
+      assert.equal(label.tag, "span");
+      assert.ok(!label.href);
+      assert.equal(row["aria-describedby"], i < 2 ? "week-note" : undefined);
+      assert.equal(marker?.tag, i < 2 ? "sup" : undefined);
+    }
+  }
+  assert.equal(html.match(/id="week-note"/g).length, 1);
+});
+
+test("a missing Friday moves the shared note to the last actual noon", (t) => {
+  const fields = textFields(t);
+  const data = { ...demoBrief, rate_end: "2026-12-17", rates_as_of: "2026-12-17" };
+  const edition = validateBrief(data, "demo", demo.rows.slice(0, -1));
+  renderWeekly(edition, "noWeek", copy.en, formatters("en"));
+  assert.equal(fields["week-note"].textContent, "* Published after the 17 Dec rate was recorded.");
+  for (const [time, later] of [["11:59:59", false], ["12:00:00", false], ["12:00:01", true]]) {
+    const item = { ...data.sources[1], published_at: "2026-12-17T" + time + "+08:00", later };
+    const check = (row) => validateBrief({ ...data, sources: [row] }, "demo", demo.rows);
+    renderWeekly(check(item), "noWeek", copy.en, formatters("en"));
+    assert.equal(fields["week-note"].hidden, !later);
+    assert.throws(() => check({ ...item, later: !later }));
+  }
+});
+
+test("source topics use independent labels and preserve unknown English headlines", (t) => {
+  const fields = textFields(t);
+  const [bok, rba] = demoBrief.sources;
+  const sources = [
+    { ...rba, title: "Example board monetary policy decision" },
+    { ...bok, title: "국민소득" },
+    { ...bok, title: "국제수지", id: "0".repeat(24), url: bok.url.replace("99000002", "99000003") },
+  ];
+  const check = (entries) => validateBrief({ ...demoBrief, origin: "sources", sources: entries },
+    "public", demo.rows, new Date("2026-12-21T00:00:00Z"));
+  for (const lang of ["ko", "en"]) {
+    renderWeekly(check(sources), "noWeek", copy[lang], formatters(lang));
+    assert.deepEqual(fields.releases.rows.map((r) => r.children[2].children[0].textContent),
+      lang === "ko" ? ["통화정책 결정", "국민소득", "국제수지"] :
+        ["Monetary policy decision", "National income", "Balance of payments"]);
+  }
+  const title = "Sample exchange rates " + "and other indicators ".repeat(7).trim();
+  renderWeekly(check([{ ...rba, title }]), "noWeek", copy.ko, formatters("ko"));
+  const link = fields.releases.rows[0].children[2].children[0];
+  assert.equal(link.textContent, title);
+  assert.equal(link.lang, "en");
+  assert.equal(link.href, rba.url);
+  assert.throws(() => check([{ ...bok, title: "기준금리" }]));
+  assert.throws(() => check([bok, { ...sources[2], url: bok.url.replace("B0000501", "P0000559")
+    .replace("201264", "200690"), title: "기준금리" }]));
+});
+
+test("only local previews can check an older week later, and never a future week", async (t) => {
+  const date = new Date("2027-01-02T10:00:00Z");
+  const data = { ...demoBrief, origin: "sources", verified_at: "2026-12-29T10:00:00+08:00" };
+  assert.equal(validateBrief(data, "preview", demo.rows, date).data, data);
+  assert.throws(() => validateBrief(data, "public", demo.rows, date));
+  assert.throws(() => validateBrief({ ...data, verified_at: "2026-12-19T10:00:00+08:00" }, "preview", demo.rows, date));
+  assert.throws(() => validateBrief(data, "preview", demo.rows, new Date("2026-12-28T12:00:00Z")));
+  globalThis.location = { hostname: "example.invalid" };
+  t.after(() => { delete globalThis.location; });
+  const read = t.mock.fn(async () => ({ ok: false }));
+  await assert.rejects(loadBrief("preview", true, demo.rows, read));
+  assert.equal(read.mock.callCount(), 0);
+  globalThis.location.hostname = "127.0.0.1";
+  await assert.rejects(loadBrief("preview", true, demo.rows, read));
+  assert.equal(read.mock.calls[0].arguments[0].href, new URL("../data/public/brief.json", import.meta.url).href);
 });

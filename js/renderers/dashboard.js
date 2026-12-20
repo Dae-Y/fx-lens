@@ -147,7 +147,7 @@ function renderTable(rows, fmt) {
   byId("table-wrap").scrollTop = 0;
 }
 
-let drawChart;
+const charts = new WeakMap();
 export function renderView(rows, showTable, text, fmt) {
   const tableOnly = rows.length < 2 || !globalThis.echarts;
   const table = tableOnly || showTable;
@@ -163,7 +163,8 @@ export function renderView(rows, showTable, text, fmt) {
   if (table) {
     renderTable(rows, fmt);
   } else {
-    drawChart ??= createChart(byId("chart"), byId("plot"));
-    drawChart(rows, fmt);
+    const container = byId("chart");
+    if (!charts.has(container)) charts.set(container, createChart(container, byId("plot")));
+    charts.get(container)(rows, fmt);
   }
 }

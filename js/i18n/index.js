@@ -2,6 +2,25 @@ import { timestamp } from "../utils/dates.js";
 
 export const copy = {
   ko: {
+    weekly: "주간 경제 발표",
+    bok: "한국은행",
+    loadingWeek: "발표 자료를 불러오는 중입니다.",
+    noWeek: "아직 확인된 주간 자료가 없습니다.",
+    weekFailed: "주간 자료를 불러오지 못했습니다.",
+    olderWeek: "이전 주 자료",
+    partialWeek: "일부 출처만 확인했습니다.",
+    noReleases: "이번 기간에 관련 발표가 없었습니다.",
+    demoWeek: "예시 자료 · 원문 링크 없음",
+    checked: (day) => day + " 확인",
+    later: (day) => "* " + day + " 환율 기준 시점 이후 발표",
+    weekMove: (dates, change) => "주간 변동 · " + dates + " · A$1당 " + change,
+    releases: {
+      decision: "통화정책 결정", statement: "통화정책 성명", minutes: "금통위 의사록",
+      baseRate: "기준금리", policy: "통화정책 자료", statistics: "경제통계 자료",
+      payments: "국제수지", income: "국민소득", tradePrices: "수출입물가",
+      liquidity: "통화량과 유동성", labour: "고용동향",
+    },
+    noWeekMove: "비교할 환율 관측일이 부족합니다.",
     language: "언어 선택",
     demo: "예시 데이터",
     preview: "BNM 로컬 미리보기", // local-only
@@ -91,6 +110,25 @@ export const copy = {
     privacy: "입력값은 이 기기에서만 계산합니다. 언어와 기간 선택만 브라우저에 저장합니다.",
   },
   en: {
+    weekly: "Weekly economic releases",
+    bok: "Bank of Korea",
+    loadingWeek: "Checking releases…",
+    noWeek: "No verified edition yet.",
+    weekFailed: "Couldn’t load the weekly releases.",
+    olderWeek: "Earlier edition",
+    partialWeek: "Partial coverage",
+    noReleases: "No relevant releases that week",
+    demoWeek: "Sample releases · Links disabled",
+    checked: (day) => "Checked " + day,
+    later: (day) => "* Published after the " + day + " rate was recorded.",
+    weekMove: (dates, change) => "Weekly change · " + dates + " · " + change + " per A$1",
+    releases: {
+      decision: "Monetary policy decision", statement: "Monetary policy statement", minutes: "Monetary Policy Board minutes",
+      baseRate: "Base rate", policy: "Monetary policy", statistics: "Economic statistics",
+      payments: "Balance of payments", income: "National income", tradePrices: "Export and import prices",
+      liquidity: "Money and liquidity", labour: "Labour force",
+    },
+    noWeekMove: "Too few observations to compare rates.",
     language: "Language",
     demo: "Demo data",
     preview: "BNM local preview", // local-only
@@ -197,6 +235,16 @@ export function formatters(language) {
   const monthOnly = date({ month: "short" });
   const month = date({ year: "numeric", month: "short" });
   const year = date({ year: "numeric" });
+  const interval = (first, last, comparison = false) => {
+    const from = timestamp(first);
+    const to = timestamp(last);
+    const separator = comparison ? " → " : "–";
+    if (first.slice(0, 4) !== last.slice(0, 4)) return full(from) + separator + full(to);
+    const sameMonth = first.slice(0, 7) === last.slice(0, 7);
+    const outer = comparison ? short : full;
+    const inner = sameMonth ? dayOnly : short;
+    return ko ? outer(from) + separator + inner(to) : inner(from) + separator + outer(to);
+  };
   const fixed = (digits) => new Intl.NumberFormat(locale, {
     minimumFractionDigits: digits, maximumFractionDigits: digits,
   }).format;
@@ -216,6 +264,7 @@ export function formatters(language) {
   return {
     locale, number, integer, decimal: fixed(1), usd: rate(4), won, year, month, short, dayOnly, monthOnly,
     date: (day) => full(timestamp(day)),
+    interval,
     compactDate: (day) => ko ? day.replaceAll("-", ".") : numeric(timestamp(day)),
     day: (day) => short(timestamp(day)),
     signedWon: (value, digits) => {

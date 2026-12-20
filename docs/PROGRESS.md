@@ -2,6 +2,36 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 19 Dec 2026 · Phase 5A, local review
+
+The [weekly section](WEEKLY_SOURCES.md) now has shorter dates, bilingual subjects and one shared note for releases after the last BNM noon. The [preview on 8004](../FX-LENS-SETUP.md#preview-weekly-releases) uses the approved data in local `origin/fx-data`. Its 2,931 rates matched the [launch file](https://raw.githubusercontent.com/Dae-Y/fx-lens/43d507538bb5e5e6bae831429e571bc764fafca5/data/public/rates.json) byte for byte. I subtracted the unrounded rates before rounding each change.
+
+**Public checks.** Before the change, `.venv/bin/python -m scripts.weekly --check-live` found only the [8 Dec balance of payments](https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11067545&menuNo=201264). The RBA feed had dropped the [policy decision](https://www.rba.gov.au/media-releases/2026/mr-26-33.html). The Korean filter missed [9 Dec national income](https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11067596&menuNo=201264).
+
+- **7–13 Dec.** Repeating the check with `--as-at 2026-12-14T07:15:00+08:00` found all three. The decision appeared once at 11:30 Perth. Payments consultation, appointments and the Korean release calendar were excluded. [Multiple job-holders](https://www.abs.gov.au/statistics/labour/jobs/multiple-job-holders/sep-2026) ranked fourth. The change from 4 to 11 Dec was −₩5.22 per A$1.
+- **14–20 Dec, still open.** An in-memory check with `brief.discover` paired the [17 Dec labour force issue](https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/nov-2026) with its [media release](https://www.abs.gov.au/media-centre/media-releases/unemployment-rate-falls-48). The other leading candidates were Korean policy minutes and export and import prices. RBA coverage stopped at 10 Dec. The change from 11 to 18 Dec was +₩4.34. No edition was written. The 8003 demo still shows a synthetic −₩0.57.
+
+**Local checks.** The [repeatable checks](#repeatable-checks) passed with 339 Python tests and 44 Node tests. A separate `.venv/bin/python -m pytest -q tests/test_weekly.py tests/test_build.py tests/test_workflows.py` passed 157 tests. Plain and demo builds verified 20 and 22 files. Temporary `require_public=True` builds verified 21 files without a brief and 22 with one, including a private marker check. Both [fixture and preview reruns](WEEKLY_SOURCES.md#check-a-week-locally) kept the same hash and modification time. HTTP checks matched 22 files on each port. Node loaded both builds in both languages. Actionlint 1.7.12, Git guards, whitespace, untracked files and output scans passed.
+
+Next, review both screens locally. The ABS page limit and rolling feeds can leave gaps. Scheduled news remains off. No GitHub run or deployment took place.
+
+## 19 Dec 2026 · Phase 5, local checks
+
+The RBA feed held one release. The first ABS page missed Monday. I added a [coverage check](WEEKLY_SOURCES.md) so an incomplete search can’t turn into a claim that nothing happened.
+
+`.venv/bin/python -m scripts.weekly --check-live` found one eligible link for 7–13 Dec and marked the week partial. The two Korean feeds each returned 100 items. The ABS calendar needed a second page. I kept only counts and coverage notes from the live check.
+
+The synthetic 21 Dec run covered 14–20 Dec and compared 11 and 18 Dec. Running `.venv/bin/python -m scripts.weekly --fixture` twice preserved the file hash, inode and modification time. A delayed Friday quote exposed a reason to keep `rates_as_of` in the edition. A later daily append must leave the original comparison intact.
+
+| Offline check | Result |
+| --- | --- |
+| `.venv/bin/python -m pytest -q` | 305 passed. The weekly, workflow and build files also passed separately (123 tests). Temporary repositories exercised both commit steps twice. |
+| `node --test` and `node --test --test-isolation=none` | Two files, 39 tests. Both languages and 1M → 6M → 1M passed with absent, invalid and available weekly data. |
+| [Build commands and guards](#repeatable-checks) | 20 plain files and 22 demo files. Temporary approved builds passed with 21 files for rates alone and 22 with links. An invalid edition blocked replacement. The port 8003 HTTP check matched all 22 demo files. |
+| `actionlint` 1.7.12, `node --check`, `pip check`, Git whitespace, index and history checks | Passed. Separate checks covered untracked source files, built output, a synthetic private marker and local Markdown links. The approval JSON matched the launch version byte for byte. |
+
+The [Monday route](FIRST_DEPLOYMENT.md#weekly-publication) remains disabled by default. No workflow ran on GitHub for Phase 5. Next, review the local demo in both languages and check the first scheduled rate refresh separately. Weekly publication needs its own decision.
+
 ## 19 Dec 2026 · Documentation
 
 I kept the launch evidence in `770328f962451cf4805c440c7098512a1881f8ca` before rewriting the guides in English. The distinction that matters for the next release is that an unchanged refresh won’t deploy anything. A manual deploy can reuse that same file.

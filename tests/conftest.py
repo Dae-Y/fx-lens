@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import bnm, build, frankfurter, public_rates
+from scripts import bnm, build, frankfurter, news_sources, public_rates
 
 FIXTURE = Path(__file__).parent / "fixtures/frankfurter-rba.json"
 
@@ -17,6 +17,7 @@ def offline(monkeypatch):
 
     monkeypatch.setattr(frankfurter, "HTTPSConnection", unexpected_network)
     monkeypatch.setattr(bnm, "HTTPSConnection", unexpected_network)
+    monkeypatch.setattr(news_sources.socket, "getaddrinfo", unexpected_network)
 
 
 @pytest.fixture

@@ -8,6 +8,8 @@ Choose English or Korean, then select **6M** on the chart. The amount comparison
 
 I use the US dollar as a common reference because the Australian dollar and the won can both strengthen at the same time. The two bars show how much each movement added to or subtracted from the value of A$1 in won. The maths alone can’t tell you why the market moved.
 
+Below the amount comparison, [weekly economic releases](docs/WEEKLY_SOURCES.md) show up to three official announcements. Changing the chart range leaves the week alone. Scheduled collection is off by default.
+
 ## Where the rates come from
 
 I started with the Reserve Bank of Australia’s rates, but it wasn’t clear whether I could republish them. I chose Bank Negara Malaysia because it publishes years of AUD, KRW and USD quotes in one free CSV. The [data.gov.my catalogue](https://data.gov.my/data-catalogue/exchangerates_daily_1200) lists the series under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
@@ -24,6 +26,6 @@ python3 -m scripts.build --demo --check
 python3 -m http.server 8003 --bind 127.0.0.1 --directory dist
 ```
 
-Open [localhost](http://127.0.0.1:8003/). The [setup guide](FX-LENS-SETUP.md) covers tests, calculations and the optional BNM preview.
+Open [the demo](http://127.0.0.1:8003/). The [setup guide](FX-LENS-SETUP.md) covers tests, calculations and a separate [preview with real links](FX-LENS-SETUP.md#preview-weekly-releases).
 
 [Deployment and recovery](docs/FIRST_DEPLOYMENT.md) · [Development notes](docs/PROGRESS.md) · [MIT code licence](LICENSE)

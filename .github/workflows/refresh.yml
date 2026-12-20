@@ -5,28 +5,34 @@ name: Refresh and Pages
     branches: [main]
   schedule:
     - cron: '15 9 * * 1-5'
+    - cron: '15 23 * * 0'
   workflow_dispatch:
     inputs:
       mode:
-        description: Dry run uses fixtures only. Refresh writes approved rates. Deploy uses existing rates.
+        description: Dry run tests fixtures. Refresh writes rates. Deploy reuses data. News check reads feeds. News publish writes weekly links.
         required: true
         type: choice
         default: dry-run
-        options: [dry-run, refresh, deploy]
+        options: [dry-run, refresh, deploy, news-check, news-publish]
 
 permissions: {}
 
 # Serialise the whole write/build/deploy sequence, including human pushes.
 concurrency:
-  group: fx-lens-${{ inputs.mode == 'dry-run' && github.run_id || 'production' }}
+  group: >-
+    fx-lens-${{ (inputs.mode == 'dry-run' || inputs.mode == 'news-check' ||
+      (github.event.schedule == '15 23 * * 0' && vars.FX_WEEKLY_NEWS_ENABLED != 'true'))
+      && github.run_id || 'production' }}
   cancel-in-progress: false
 
 jobs:
   verify:
     if: >-
       github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
-      (github.event_name != 'schedule' ||
-       (github.event.schedule == '15 9 * * 1-5' && vars.FX_PUBLIC_RATES_ENABLED == 'true'))
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'schedule' && vars.FX_PUBLIC_RATES_ENABLED == 'true' &&
+        (github.event.schedule == '15 9 * * 1-5' ||
+         (github.event.schedule == '15 23 * * 0' && vars.FX_WEEKLY_NEWS_ENABLED == 'true'))))
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -49,7 +55,8 @@ jobs:
     env:
       FX_PUBLIC_RATES_ENABLED: ${{ vars.FX_PUBLIC_RATES_ENABLED }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
           persist-credentials: false
@@ -57,7 +64,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m scripts.public_rates --check-approval
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: data
         with:
           ref: refs/heads/fx-data
@@ -65,6 +73,13 @@ jobs:
           sparse-checkout: /data/public/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - &tree
+        name: Check the data branch file list
+        working-directory: published
+        run: |
+          files=$(git ls-tree -r --name-only HEAD)
+          test -z "$files" || test "$files" = data/public/rates.json ||
+            test "$files" = $'data/public/brief.json\ndata/public/rates.json'
       - name: Validate and refresh the public snapshot
         run: python3 -m scripts.public_rates --refresh
       - name: Review the single allowed change
@@ -80,7 +95,8 @@ jobs:
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "data: refresh approved daily rates"
           fi
-      - name: Check main again and fast-forward fx-data only
+      - &persist
+        name: Check main again and fast-forward fx-data only
         id: persist
         working-directory: published
         env:
@@ -102,18 +118,103 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "data_sha=$sha" >> "$GITHUB_OUTPUT"
 
+  news:
+    needs: verify
+    if: >-
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      vars.FX_PUBLIC_RATES_ENABLED == 'true' && vars.FX_WEEKLY_NEWS_ENABLED == 'true' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '15 23 * * 0') ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.mode == 'news-check' || inputs.mode == 'news-publish')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    outputs:
+      candidate: ${{ steps.collect.outputs.candidate }}
+      base_sha: ${{ steps.data.outputs.commit }}
+    env: &news_flags
+      FX_PUBLIC_RATES_ENABLED: ${{ vars.FX_PUBLIC_RATES_ENABLED }}
+      FX_WEEKLY_NEWS_ENABLED: ${{ vars.FX_WEEKLY_NEWS_ENABLED }}
+    steps:
+      - *main
+      - &news_approval
+        name: Require the tested code and literal opt-in
+        run: |
+          test "$FX_WEEKLY_NEWS_ENABLED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m scripts.public_rates --check-approval
+      - *data
+      - *tree
+      - name: Check public release indexes
+        id: collect
+        run: python3 -m scripts.weekly --candidate
+
+  weekly:
+    needs: [verify, news]
+    if: >-
+      github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
+      vars.FX_PUBLIC_RATES_ENABLED == 'true' && vars.FX_WEEKLY_NEWS_ENABLED == 'true' &&
+      needs.news.result == 'success' && needs.news.outputs.candidate != '' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '15 23 * * 0') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'news-publish'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    environment: fx-rates
+    permissions:
+      contents: write
+    outputs:
+      data_sha: ${{ steps.persist.outputs.data_sha }}
+      changed: ${{ steps.persist.outputs.changed }}
+    env: *news_flags
+    steps:
+      - *main
+      - *news_approval
+      - *data
+      - *tree
+      - name: Revalidate the handoff against the same rates
+        env:
+          NEWS_CANDIDATE: ${{ needs.news.outputs.candidate }}
+          FETCH_BASE: ${{ needs.news.outputs.base_sha }}
+        run: |
+          test -n "$FETCH_BASE"
+          test "$(git -C published rev-parse HEAD)" = "$FETCH_BASE"
+          python3 -m scripts.weekly --persist
+      - name: Review only the weekly edition
+        working-directory: published
+        run: |
+          git add -- data/public/brief.json
+          git diff --cached --name-only
+          git diff --cached --check
+          python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" check
+          python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" history
+          if ! git diff --cached --quiet; then
+            test "$(git diff --cached --name-only)" = data/public/brief.json
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "data: update weekly release links"
+          fi
+      - *persist
+
   build:
-    needs: [verify, refresh]
-    # Explicitly allow just two read-only paths when the writer was skipped.
+    needs: [verify, refresh, news, weekly]
+    # A skipped writer is expected only on the other writer's route or a read-only build.
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       github.repository == 'Dae-Y/fx-lens' && github.ref == 'refs/heads/main' &&
       vars.FX_PUBLIC_RATES_ENABLED == 'true' && vars.FX_PAGES_ENABLED == 'true' &&
-      ((needs.refresh.result == 'success' && needs.refresh.outputs.changed == 'true' &&
-        needs.refresh.outputs.data_sha != '') ||
-       (needs.refresh.result == 'skipped' &&
-        (github.event_name == 'push' ||
-         (github.event_name == 'workflow_dispatch' && inputs.mode == 'deploy'))))
+      ((needs.news.result == 'skipped' && needs.weekly.result == 'skipped' &&
+        ((needs.refresh.result == 'success' && needs.refresh.outputs.changed == 'true' &&
+          needs.refresh.outputs.data_sha != '' &&
+          ((github.event_name == 'schedule' && github.event.schedule == '15 9 * * 1-5') ||
+           (github.event_name == 'workflow_dispatch' && inputs.mode == 'refresh'))) ||
+         (needs.refresh.result == 'skipped' &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.mode == 'deploy'))))) ||
+       (((github.event_name == 'schedule' && github.event.schedule == '15 23 * * 0') ||
+         (github.event_name == 'workflow_dispatch' && inputs.mode == 'news-publish')) &&
+        vars.FX_WEEKLY_NEWS_ENABLED == 'true' && needs.refresh.result == 'skipped' &&
+        needs.news.result == 'success' && needs.weekly.result == 'success' &&
+        needs.weekly.outputs.changed == 'true' && needs.weekly.outputs.data_sha != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -135,11 +236,12 @@ jobs:
           python3 -m scripts.public_rates --check-approval
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.refresh.outputs.data_sha || 'refs/heads/fx-data' }}
+          ref: ${{ needs.refresh.outputs.data_sha || needs.weekly.outputs.data_sha || 'refs/heads/fx-data' }}
           path: published
           sparse-checkout: /data/public/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - *tree
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         with:
           enablement: false

@@ -12,7 +12,19 @@ python3 -m venv .venv
 
 Open [the demo](http://127.0.0.1:8003/). Look for **Demo data** or **예시 데이터**. Stop the server with Ctrl+C. Serve only the built directory. Serving the project root could expose your working files.
 
-The demo uses a fixed seed and synthetic weekdays. Use the arrow keys on the chart to move between observations, Home or End to jump to either end, or open the daily table. The browser remembers your language and range. It discards the amounts and rates you enter.
+The demo uses a fixed seed and synthetic weekdays. Its [sample releases](docs/WEEKLY_SOURCES.md#check-a-week-locally) have no live links. Use the arrow keys on the chart to move between observations, Home or End to jump to either end, or open the daily table. The browser remembers your language and range. It discards the amounts and rates you enter.
+
+## Preview weekly releases
+
+In another terminal, run these commands from the project root. The preview reads the approved BNM snapshot from the local `origin/fx-data` ref and checks the [official release indexes](docs/WEEKLY_SOURCES.md). It leaves the [demo](http://127.0.0.1:8003/) running separately.
+
+```bash
+.venv/bin/python -m scripts.preview_weekly --live --week 2026-12-07 &&
+.venv/bin/python -m scripts.preview_weekly --check --week 2026-12-07 &&
+.venv/bin/python -m http.server 8004 --bind 127.0.0.1 --directory .cache/weekly-preview/dist
+```
+
+Open the [weekly preview](http://127.0.0.1:8004/). Look for **BNM local preview** or **BNM 로컬 미리보기**. To reopen a saved preview offline, skip the first command. The date selects the Monday of a completed Perth week. The latest rate on the chart can be newer. A fresh check needs a current local snapshot and the live indexes may have changed.
 
 ## Run the checks
 
