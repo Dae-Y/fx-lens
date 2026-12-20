@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "origin": "sources",
+  "week_start": "2026-12-07",
+  "week_end": "2026-12-13",
+  "verified_at": "2026-12-20T15:10:16+08:00",
+  "status": "complete",
+  "incomplete": [],
+  "rates_as_of": "2026-12-18",
+  "rate_start": "2026-12-04",
+  "rate_end": "2026-12-11",
+  "sources": [
+    {
+      "id": "0c6c7c38dd918386f7889e08",
+      "publisher": "RBA",
+      "attribution": "Source: RBA 2026 · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
+      "language": "en",
+      "published_at": "2026-12-08T11:30:00+08:00",
+      "title": "Statement by the Monetary Policy Board: Monetary Policy Decision",
+      "url": "https://www.rba.gov.au/media-releases/2026/mr-26-33.html",
+      "later": false
+    },
+    {
+      "id": "14460beeda660d548be492af",
+      "publisher": "BOK",
+      "attribution": "Bank of Korea · Link label by FX Lens",
+      "language": "ko",
+      "published_at": "2026-12-09T07:00:00+08:00",
+      "title": "국민소득",
+      "url": "https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11067596&menuNo=201264",
+      "later": false
+    },
+    {
+      "id": "8577434c2c478189c52a0e21",
+      "publisher": "BOK",
+      "attribution": "Bank of Korea · Link label by FX Lens",
+      "language": "ko",
+      "published_at": "2026-12-08T07:00:00+08:00",
+      "title": "국제수지",
+      "url": "https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11067545&menuNo=201264",
+      "later": false
+    }
+  ]
+}
