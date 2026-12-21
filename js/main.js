@@ -5,7 +5,7 @@ import { renderAmount, renderSimulator } from "./renderers/calculators.js";
 import { renderEdition, renderLanguage, renderPeriod, renderView } from "./renderers/dashboard.js";
 import { loadSnapshot } from "./utils/snapshot.js";
 import { loadBrief } from "./utils/brief.js";
-import { renderWeekly } from "./renderers/weekly.js";
+import { renderSupplement, renderWeekly } from "./renderers/weekly.js";
 
 function preference(name) {
   try {
@@ -33,6 +33,7 @@ let status = "loading";
 let snapshot;
 let edition;
 let weeklyState = "loadingWeek";
+let generation = 0;
 let selected;
 let available;
 let period;
@@ -67,10 +68,15 @@ function render() {
 }
 
 async function load() {
+  const current = ++generation;
+  snapshot = edition = undefined;
+  weeklyState = "loadingWeek";
   status = "loading";
   render();
   try {
-    snapshot = await loadSnapshot(mode);
+    const next = await loadSnapshot(mode);
+    if (current !== generation) return;
+    snapshot = next;
     if (snapshot) {
       available = availableRanges(snapshot.rows);
       selected = chooseRange(available, preference("range"));
@@ -78,18 +84,31 @@ async function load() {
       status = "unavailable";
     }
   } catch {
+    if (current !== generation) return;
     status = "failed";
   }
   render();
   if (!snapshot) return;
   try {
     const available = document.documentElement.dataset.weekly === "available";
-    edition = await loadBrief(mode, available, snapshot.rows);
+    const next = await loadBrief(mode, available, snapshot.rows);
+    if (current !== generation) return;
+    edition = next;
     weeklyState = "noWeek";
   } catch {
+    if (current !== generation) return;
     weeklyState = "weekFailed";
   }
   renderWeekly(edition, weeklyState, copy[language], fmt);
+  if (!edition?.supplement) return;
+  try {
+    const details = await edition.supplement();
+    if (current !== generation) return;
+    edition.details = details;
+    renderSupplement(edition, copy[language], fmt);
+  } catch {
+    // The dated links and comparison are already usable.
+  }
 }
 
 for (const range of RANGES) {

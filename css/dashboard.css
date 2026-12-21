@@ -236,6 +236,8 @@ output { display: block; line-height: 1.35; padding-block: 8px; color: var(--ink
 #weekly header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 #week-dates, #week-move { font-size: .94rem; }
 #week-move { margin-left: auto; }
+#week-direction { margin-top: 6px; font-size: .96rem; overflow-wrap: anywhere; }
+#releases p { margin-top: 2px; color: var(--muted); font-size: .93rem; line-height: 1.55; }
 #week-state, #week-credit, #week-note, #releases time { color: var(--muted); font-size: .88rem; }
 #week-state { margin-top: 4px; }
 #releases { padding: 0; margin: 0; list-style: none; font-size: .96rem; }

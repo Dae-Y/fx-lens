@@ -117,5 +117,10 @@ export async function loadBrief(mode, available, rows, get = fetch) {
   }
   const response = await get(files[mode], { mode: "same-origin", credentials: "omit", redirect: "error" });
   requireValid(response.ok);
-  return validateBrief(await response.json(), mode, rows);
+  const edition = validateBrief(await response.json(), mode, rows);
+  const pin = globalThis.document?.documentElement?.dataset.summary; // summary-only
+  if (mode === "preview" && /^[a-f0-9]{64}$/.test(pin)) { // summary-only
+    edition.supplement = () => import("./summary.js").then(({ loadSummary }) => loadSummary(edition, pin, get)); // summary-only
+  } // summary-only
+  return edition;
 }

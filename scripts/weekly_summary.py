@@ -3,8 +3,7 @@
 import argparse
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime
-from math import isclose
+from datetime import date, datetime, timedelta
 
 from . import analysis, brief, economic_facts as facts, evidence, summary_archive, weekly
 from .public_rates import PERTH, ROOT
@@ -23,6 +22,8 @@ class Event:
     fact_ids: tuple[str, ...]
     sentence: Text
     credit: str
+    row: Text
+    note: Text
 
 
 @dataclass(frozen=True)
@@ -36,40 +37,35 @@ class Summary:
 
 
 def direction(change: dict) -> Text:
-    aud, krw = change["aud_return"], change["krw_return"]
-    if abs(aud) < 1e-12:
-        aud = 0
-    if abs(krw) < 1e-12:
-        krw = 0
-    if not aud and not krw:
+    """Use currency returns against USD, including the inverse return for the won."""
+    def move(value):
+        if abs(value) < 1e-12:
+            return "", "보합", "was unchanged"
+        amount = f"{abs(value) * 100:.2f}%"
+        ko, en = ("상승", "rose") if value > 0 else ("하락", "fell")
+        if amount == "0.00%":
+            return "0.01% 미만", ko, f"{en} less than 0.01%"
+        return amount, ko, f"{en} {amount}"
+
+    a, av, aud = move(change["aud_return"])
+    k, kv, won = move(change["krw_return"])
+    if not a and not k:
         return Text("두 통화 모두 미 달러 대비 변동이 없었습니다.",
                     "Both currencies were unchanged against the US dollar.")
-    if aud * krw > 0:
-        ko, en = ("강세", "strengthened") if aud > 0 else ("약세", "weakened")
-        if isclose(aud, krw, rel_tol=1e-10):
-            return Text(f"두 통화 모두 미 달러 대비 같은 폭으로 {ko}를 보였습니다.",
-                        f"Both currencies {en} equally against the US dollar.")
-        subject, name = (("호주 달러가", "the Australian dollar") if abs(aud) > abs(krw)
-                         else ("원화가", "the won"))
-        verb, past = ("올랐습니다", "rose") if aud > 0 else ("내렸습니다", "fell")
-        return Text(f"두 통화 모두 미 달러 대비 {ko}였지만 {subject} 더 큰 폭으로 {verb}.",
-                    f"Both currencies {en} against the US dollar, but {name} {past} further.")
-
-    def words(value):
-        if value == 0:
-            return "보합", "was unchanged"
-        return ("강세", "strengthened") if value > 0 else ("약세", "weakened")
-
-    a, b = words(aud), words(krw)
-    ending = "이었습니다" if krw == 0 else "였습니다"
-    return Text(f"미 달러 대비 호주 달러는 {a[0]}, 원화는 {b[0]}{ending}.",
-                f"Against the US dollar, the Australian dollar {a[1]} and the won {b[1]}.")
+    if av == kv:
+        ko = f"호주 달러는 {a}, 원화는 {k} {kv}했습니다."
+    else:
+        first = f"{a} {av}했고" if a else "보합이었고"
+        last = f"{k} {kv}했습니다" if k else "보합이었습니다"
+        ko = f"호주 달러는 {first} 원화는 {last}."
+    return Text(f"미 달러 대비 {ko}", f"Against the US dollar, the Australian dollar {aud} and the won {won}.")
 
 
-def decision(values: dict[str, str]) -> Text:
+def decision(values: dict[str, str], *, row=False) -> Text:
     target = values[facts.TARGET] + "%"
     if values["decision"] == "hold":
-        return Text(f"기준금리 목표치를 {target}로 동결했습니다.", f"held its cash rate target at {target}.")
+        en = "The cash rate target stayed" if row else "held its cash rate target"
+        return Text(f"기준금리 목표치를 {target}로 동결했습니다.", f"{en} at {target}.")
     up = values["decision"] == "raise"
     ko, en = ("인상", "raised") if up else ("인하", "lowered")
     points = values.get(facts.CHANGE)
@@ -78,18 +74,30 @@ def decision(values: dict[str, str]) -> Text:
         count = abs(int(points))
         by = f" by {count} basis point" + ("s" if count != 1 else "")
         size = f"{count}bp "
-    return Text(f"기준금리 목표치를 {target}로 {size}{ko}했습니다.", f"{en} its cash rate target{by} to {target}.")
+    subject = f"{en} its cash rate target"
+    if row:
+        subject = "The cash rate target rose" if up else "The cash rate target fell"
+    return Text(f"기준금리 목표치를 {target}로 {size}{ko}했습니다.", f"{subject}{by} to {target}.")
 
 
-def labour(values: dict[str, str], month: date, revision: str | None) -> Text:
+def labour(values: dict[str, str], month: date, revision: str | None, *, row=False) -> Text:
     ko_label, en_label = {None: ("", ""), "revised": ("수정치 기준 ", "revised "),
                           "preliminary": ("잠정치 기준 ", "preliminary ")}[revision]
     rate = values[facts.RATE]
     level, change = int(values[facts.LEVEL]), int(values[facts.MOVEMENT])
+    count = f"{abs(change):,}"
+    en = "rose" if change > 0 else "fell"
+    if row:
+        previous = month.replace(day=1) - timedelta(days=1)
+        ko = "늘었습니다" if change > 0 else "줄었습니다"
+        people = f"보다 {count}명 {ko}" if change else "과 같았습니다"
+        move = f"{en} by {count}" if change else "was unchanged"
+        return Text(f"{month.month}월 호주의 {ko_label}계절조정 실업률은 {rate}%였으며, 취업자 수는 전월{people}.",
+                    f"In {month:%B}, Australia’s {en_label}seasonally adjusted unemployment rate was {rate}% "
+                    f"and employment {move} from {previous:%B}.")
     if change:
-        ko, en = ("늘어난 ", "rose") if change > 0 else ("줄어든 ", "fell")
-        count = f"{abs(change):,}"
-        employment = f"전월보다 {count}명 {ko}{level:,}명"
+        ko = "늘어난" if change > 0 else "줄어든"
+        employment = f"전월보다 {count}명 {ko} {level:,}명"
         movement = f"{en} by {count} people from the previous month to {level:,}"
     else:
         employment = f"전월과 같은 {level:,}명"
@@ -111,19 +119,26 @@ def event_for(item: dict, accessed: str) -> Event | None:
         body = decision(values)
         sentence = Text(f"{ko_date} 호주중앙은행은 {body.ko}", f"On {en_date}, the RBA {body.en}")
         credit = item["attribution"] + " · Cash rate target · RBA section 5"
+        row = decision(values, row=True)
+        note = Text("기준금리 목표치 이용 조건 · RBA 제5항", "Cash rate target terms · RBA section 5")
     elif kind == "labour":
         flags = {row["revision"] for row in readings}
         if len(flags) != 1:
             return None
         month = facts.issue_month(item["url"])
-        body = labour(values, month, flags.pop())
+        revision = flags.pop()
+        body = labour(values, month, revision)
         sentence = Text(f"{ko_date} 호주 통계청 발표에 따르면 {body.ko}이었습니다.",
                         f"On {en_date}, the ABS reported that {body.en}.")
         credit = (f"Australian Bureau of Statistics · {facts.LABOUR} · {month:%B %Y} · {facts.CAPTION} · "
                   f"accessed {accessed} · translated and summarised · {brief.LICENCE}")
+        row = labour(values, month, revision, row=True)
+        day = parse_day(accessed)
+        note = Text(f"주요 통계(계절조정) · {day.year}년 {day.month}월 {day.day}일 확인 · 번역 및 요약",
+                    f"{facts.CAPTION} · accessed {day.day} {day:%b %Y} · translated and summarised")
     else:
         return None
-    return Event(item["id"], tuple(row["id"] for row in readings), sentence, credit)
+    return Event(item["id"], tuple(fact["id"] for fact in readings), sentence, credit, row, note)
 
 
 def summarise(edition: dict, rates: Rates, raw: bytes | None, now: datetime, *, fixture=False) -> Summary:

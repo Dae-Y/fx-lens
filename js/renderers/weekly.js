@@ -49,6 +49,9 @@ export function renderWeekly(edition, state, text, fmt, today = perthDay()) {
   const summary = byId("week-move");
   const credit = byId("week-credit");
   const note = byId("week-note");
+  const direction = byId("week-direction");
+  direction.hidden = true;
+  direction.textContent = "";
   note.hidden = true;
   note.textContent = "";
   list.replaceChildren();
@@ -86,4 +89,29 @@ export function renderWeekly(edition, state, text, fmt, today = perthDay()) {
     }
   }
   byId("week-state").textContent = notes.join(" · ");
+  if (edition?.details) renderSupplement(edition, text, fmt);
+}
+
+// Add text in place so a late response cannot move keyboard focus off a link.
+export function renderSupplement({ data, details }, text, fmt) {
+  const direction = byId("week-direction");
+  if (!direction.hidden) return;
+  const language = fmt.locale.startsWith("ko") ? "ko" : "en";
+  direction.textContent = details.direction[language];
+  direction.hidden = false;
+  const credit = byId("week-credit");
+  const rows = byId("releases").children;
+  data.sources.forEach((source, i) => {
+    const item = details.items.find((entry) => entry.source_id === source.id);
+    if (!item) return;
+    const sentence = document.createElement("p");
+    sentence.textContent = item.text[language];
+    rows[i].children[2].append(sentence);
+    const note = document.createElement("span");
+    note.textContent = " · " + item.note[language];
+    if (source.publisher === "RBA") {
+      credit.querySelector("a").textContent = text.decisionCredit + " · CC BY 4.0";
+    }
+    credit.append(note);
+  });
 }

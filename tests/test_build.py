@@ -449,7 +449,13 @@ def test_local_evidence_never_enters_refresh_preview_or_distribution(site, appro
         path.write_bytes(marker)
 
     def scan(folder):
-        assert all(marker not in file.read_bytes() for file in folder.rglob("*") if file.is_file())
+        for file in folder.rglob("*"):
+            if file.is_file():
+                raw = file.read_bytes()
+                assert not any(value in raw for value in (
+                    marker, b"weekly-summary.json", b"data-summary=", b"summary.js", b"summary-only",
+                    b"trial.sqlite3", b"gpt-6-luna", b"weekly_events", b"Cash rate target terms",
+                ))
 
     rates = public_rates.public_rates(site, build.datetime.now(public_rates.PERTH), refresh=True)
     build.datetime.now.return_value = weekly.DEMO_TIME

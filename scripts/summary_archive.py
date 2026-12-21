@@ -52,7 +52,13 @@ def checked(root: Path, folder: Path, start: date, now: datetime) -> tuple[dict,
     edition = brief.validate(weekly.read(safe_path(folder, "brief.json")), rates, now, preview=True)
     if edition["week_start"] != start.isoformat():
         raise NewsError("Mismatched edition.")
-    public_rates.check_history(rates, coverage, bnm.cutoff(datetime.fromisoformat(edition["verified_at"])))
+    as_of = parse_day(edition["rates_as_of"])
+    original = {day: pair for day, pair in rates.items() if day <= as_of}
+    public_rates.check_history(original, coverage, bnm.cutoff(datetime.fromisoformat(edition["verified_at"])))
+    if max(rates) > as_of:
+        if max(rates) > bnm.cutoff(now):
+            raise NewsError("Future BNM session.")
+        public_rates.check_history(rates, coverage, max(rates))
     return edition, rates
 
 

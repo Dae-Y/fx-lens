@@ -1,12 +1,13 @@
 """Checked links and rates are independent of the optional evidence and SDK."""
 
 from datetime import date, timedelta
+from shutil import copyfile
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import analysis, bnm, brief, build, evidence, fx_local, public_rates, summary_archive as archive
-from scripts import summary_trial, weekly, weekly_summary as summary
+from scripts import preview_summary, summary_trial, weekly, weekly_summary as summary
 from scripts.rates import Pair, decode_json
 
 NOW = weekly.DEMO_TIME
@@ -70,14 +71,18 @@ def test_holiday_release_and_weekend_are_subsequent_context():
 
 
 @pytest.mark.parametrize("aud,krw,ko,en", [
-    (0, 0, "변동이 없", "unchanged"), (-0.02, -0.01, "호주 달러가", "Australian dollar fell further"),
-    (-0.01, -0.02, "원화가", "won fell further"), (0.01, 0.02, "원화가", "won rose further"),
-    (-0.1, 0.1, "원화는 강세", "won strengthened"), (0, -0.1, "보합", "dollar was unchanged"),
-    (0.1, 0, "보합", "won was unchanged"), (0.1, 0.1, "같은 폭", "equally"),
+    (0, 0, "변동이 없", "unchanged"),
+    (-0.02, -0.01, "호주 달러는 2.00%, 원화는 1.00% 하락", "dollar fell 2.00% and the won fell 1.00%"),
+    (0.01, 0.02, "원화는 2.00% 상승", "won rose 2.00%"),
+    (-0.1, 0.1, "10.00% 하락했고 원화는 10.00% 상승", "won rose 10.00%"),
+    (0.02, -0.01, "2.00% 상승했고 원화는 1.00% 하락", "dollar rose 2.00% and the won fell 1.00%"),
+    (0, -0.1, "보합", "dollar was unchanged"), (0.1, -0.0, "보합", "won was unchanged"),
+    (0.000001, -0.000001, "0.01% 미만 하락", "won fell less than 0.01%"),
 ])
 def test_usd_directions(aud, krw, ko, en):
     text = summary.direction({"aud_return": aud, "krw_return": krw})
     assert ko in text.ko and en in text.en
+    assert "fell 0.00%" not in text.en and "−" not in text.ko and "-0.00%" not in text.en
 
 
 def test_net_is_independent_of_rounded_contributions():
@@ -184,3 +189,130 @@ def test_open_week_and_mismatch_never_authenticate_a_summary():
         summary.summarise(edition, rates, None, NOW)
     with pytest.raises(ValueError):
         summary.summarise(edition, rates, None, NOW - timedelta(days=1), fixture=True)
+
+
+@pytest.fixture
+def local_dashboard(tmp_path, archived):
+    for name in (*build.WEB, *build.VENDOR, build.SUMMARY_MODULE):
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        copyfile(build.ROOT / name, path)
+    archive.recover(tmp_path, START, NOW, REF)
+    evidence.fetch.reset_mock()
+    return tmp_path / preview_summary.OUTPUT
+
+
+def fingerprint(folder):
+    return {p.relative_to(folder): (p.stat().st_mtime_ns, p.read_bytes()) for p in folder.rglob("*") if p.is_file()}
+
+
+def test_dedicated_preview_exact_files_content_and_read_only_replay(local_dashboard, tmp_path, monkeypatch):
+    output = local_dashboard
+    monkeypatch.setattr(fx_local, "read_config", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(summary_trial, "database", Mock(side_effect=AssertionError))
+    with pytest.raises(ValueError):
+        preview_summary.preview(tmp_path, START, NOW, check_only=True)
+    assert not output.exists()
+    assert preview_summary.preview(tmp_path, START, NOW, check_only=False) == 24
+    before = fingerprint(output)
+    assert {str(p) for p in before} == preview_summary.ALLOWED
+    for check in [True, False, True]:
+        assert preview_summary.preview(tmp_path, START, NOW, check_only=check) == 24
+        assert fingerprint(output) == before
+    assert b'data-summary="' in (output / "index.html").read_bytes()
+    raw = (output / preview_summary.DISPLAY).read_bytes()
+    data = decode_json(raw)
+    assert set(data) == {"schema_version", "week_start", "week_end", "rate_start", "rate_end", "direction", "items"}
+    row, = data["items"]
+    assert set(row) == {"source_id", "text", "note"}
+    assert row["text"]["ko"] == "기준금리 목표치를 2.70%로 15bp 인상했습니다."
+    assert row["text"]["en"] == "The cash rate target rose by 15 basis points to 2.70%."
+    assert all(term not in raw for term in (b"http", b"digest", b"evidence", b".cache", b"locator", b"trial"))
+    assert all(b"gpt-6-luna" not in value[1] for value in before.values())
+    evidence.fetch.assert_not_called()
+    fx_local.read_config.assert_not_called()
+    summary_trial.database.assert_not_called()
+
+
+@pytest.mark.parametrize("issue", ["week", "evidence", "asset", "escape", "symlink", "extra", "exchange"])
+def test_failed_week_or_build_preserves_previous_preview(local_dashboard, archived, tmp_path, monkeypatch, issue):
+    output = local_dashboard
+    preview_summary.preview(tmp_path, START, NOW, check_only=False)
+    week = START
+    module = tmp_path / build.SUMMARY_MODULE
+    if issue == "week":
+        week -= timedelta(days=7)
+    elif issue == "evidence":
+        archived.write_bytes(b'{}')
+    elif issue == "asset":
+        module.write_bytes(b"sk-" + b"X" * 36)
+    elif issue == "escape":
+        module.write_bytes(module.read_bytes().replace(b"../../data/", b"../../../data/"))
+    elif issue == "symlink":
+        module.rename(module.with_suffix(".other"))
+        module.symlink_to(module.with_suffix(".other"))
+    elif issue == "extra":
+        (output / "debug.json").write_bytes(b"{}")
+    else:
+        module.write_bytes(module.read_bytes() + b"\n")
+        monkeypatch.setattr(preview_summary.ctypes, "CDLL", lambda *args, **kwargs: object())
+    before = fingerprint(output)
+    with pytest.raises((ValueError, OSError)):
+        preview_summary.preview(tmp_path, week, NOW, check_only=False)
+    assert fingerprint(output) == before
+
+
+def test_later_daily_rows_leave_verified_text_and_comparison_intact(local_dashboard, tmp_path):
+    first = preview_summary.assemble(tmp_path, START, NOW)
+    path = tmp_path / archive.BASE / str(START) / "rates.json"
+    raw = decode_json(path.read_bytes())
+    raw["as_of"] = "2026-12-21"
+    raw["rows"].append({"date": raw["as_of"], "aud_usd": .7, "aud_krw": 999})
+    path.write_bytes(brief.encode(raw))
+    later = preview_summary.assemble(tmp_path, START, NOW + timedelta(hours=6))
+    assert {k for k in later if later[k] != first[k]} == {build.PREVIEW}
+    raw["rows"][0]["aud_krw"] += 0.01
+    path.write_bytes(brief.encode(raw))
+    with pytest.raises(build.BuildError):
+        preview_summary.assemble(tmp_path, START, NOW + timedelta(hours=6))
+
+
+def test_only_the_short_labour_row_and_its_credit_leave_the_builder():
+    result = summary.sample("labour")
+    rates = evidence.sample()[1]
+    raw, _ = preview_summary.display(result, rates)
+    decision, labour = decode_json(raw)["items"]
+    assert "In October," in labour["text"]["en"] and "10월" in labour["text"]["ko"]
+    assert "4,900" in labour["text"]["en"] and "4,900" in labour["text"]["ko"]
+    assert "18 December" not in labour["text"]["en"] and "ABS reported" not in labour["text"]["en"]
+    assert "from September." in labour["text"]["en"] and "8,015,200" not in str(labour["text"])
+    assert "accessed 21 Dec 2026" in labour["note"]["en"]
+    assert "section 5" in decision["note"]["en"]
+
+
+def test_check_detects_changed_summary_without_repair(local_dashboard, tmp_path):
+    preview_summary.preview(tmp_path, START, NOW, check_only=False)
+    payload = local_dashboard / preview_summary.DISPLAY
+    payload.write_bytes(b"{}")
+    with pytest.raises(build.BuildError):
+        preview_summary.preview(tmp_path, START, NOW, check_only=True)
+    assert payload.read_bytes() == b"{}"
+    preview_summary.preview(tmp_path, START, NOW, check_only=False)
+    assert decode_json(payload.read_bytes())["items"]
+
+
+@pytest.mark.parametrize("value,ko,en", [
+    ("+200", "200명 늘었습니다", "rose by 200"), ("-200", "200명 줄었습니다", "fell by 200"),
+    ("0", "전월과 같았습니다", "was unchanged"),
+])
+def test_compact_january_row_uses_december_and_omits_level(value, ko, en):
+    values = {"employment": "8000000", "unemployment_rate": "5.2", "employment_monthly_change": value}
+    row = summary.labour(values, date(2026, 1, 1), None, row=True)
+    assert ko in row.ko and "1월 호주의 계절조정 실업률은 5.2%" in row.ko
+    assert f"{en} from December." in row.en and "In January" in row.en
+    assert "8,000,000" not in str(row)
+
+
+def test_missing_weekly_observations_omit_the_comparison():
+    edition = brief.edition(NOW, {}, [], [], fixture=True)
+    assert summary.summarise(edition, {}, None, NOW, fixture=True).direction is None

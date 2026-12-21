@@ -15,6 +15,22 @@ Choose a completed Monday–Sunday in Perth. The reader uses that week's archive
 
 The same Python function returns both languages. It checks the evidence again before choosing a sentence. Unavailable or inconsistent evidence leaves the dated links and comparison in place. Partial coverage, subsequent releases and mixed revision labels also suppress affected summaries. Bank of Korea releases stay link-only.
 
+## Preview the dashboard
+
+Build the selected week offline, check its files and serve only the dedicated directory on loopback.
+
+```bash
+.venv/bin/python -m scripts.preview_summary --build --week 2026-12-07
+.venv/bin/python -m scripts.preview_summary --check --week 2026-12-07
+.venv/bin/python -m http.server 8005 --bind 127.0.0.1 --directory .cache/summary-preview/dist
+```
+
+Open [the local dashboard](http://127.0.0.1:8005/). To view 14–20 December, repeat the first two commands in another terminal with `2026-12-14` and refresh the page. The server can keep running. Selecting a chart period or changing a calculator input leaves the weekly comparison alone.
+
+Only this preview includes `data/weekly-summary.json` and its loader. The page checks the exact bilingual text against the selected links and two comparison quotes. Later sessions leave that check intact. The dated links load independently and stay usable if the extra file is missing or invalid. The check detects mismatched files within a local build. It assumes the page and scripts themselves are trusted.
+
+The build checks all 24 files before exchanging directories on WSL/Linux. Repeating the same build preserves file times. A failed check leaves the previous preview in place. The older rates and weekly preview directories are separate.
+
 ## Recover a missing archive
 
 Only the following two dated issues are enabled for recovery. These commands read public data and write to ignored storage. Run them only when the corresponding local archive is missing.

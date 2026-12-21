@@ -8,6 +8,7 @@ import "../vendor/echarts-6.1.0/echarts.common.min.js";
 import { parseAmount } from "../js/analysis/rates.js";
 import { RANGES, availableRanges, chooseRange, periodFor } from "../js/analysis/ranges.js";
 import { loadBrief, validateBrief, perthDay } from "../js/utils/brief.js";
+import { loadSummary, validateSummary } from "../js/utils/summary.js";
 import { renderWeekly } from "../js/renderers/weekly.js";
 import { chooseLanguage, copy, formatters } from "../js/i18n/index.js";
 import { chartOptions } from "../js/renderers/chart.js";
@@ -33,6 +34,33 @@ print(json.dumps([snapshot(data, "fixture"), json.loads(demo_rates()), snapshot(
 `], { cwd: new URL("../", import.meta.url) });
 const [sample, demo, publicShape, demoBrief] = JSON.parse(stdout);
 
+// Use the same Python serializer, with invented issues and quotes only.
+async function displayFixture() {
+  const { stdout } = await promisify(execFile)("python3", ["-c", `
+import json
+from scripts import brief, evidence, preview_summary, weekly, weekly_summary
+edition, rates = evidence.sample()
+edition["origin"] = "sources"
+edition["sources"][1].update(published_at="2026-12-16T10:00:00+08:00", later=False)
+edition["sources"][1:] = reversed(edition["sources"][1:])
+meta, sources = evidence.context(edition, rates, weekly.DEMO_TIME)
+def read(s):
+    return evidence.example(s).replace(b"raise the cash rate target by 15&nbsp;basis points to",
+                                       b"leave the cash rate target unchanged at")
+records = [evidence.inspect(s, read) for s in sources]
+bundle = evidence.bundle(meta, records, weekly.DEMO_TIME.date())
+result = weekly_summary.summarise(edition, rates, brief.encode(bundle), weekly.DEMO_TIME)
+raw, pin = preview_summary.display(result, rates)
+print(json.dumps([edition, raw.decode(), pin]))
+`], { cwd: new URL("../", import.meta.url) });
+  return JSON.parse(stdout);
+}
+
+const [weekData, displayRaw, displayPin] = await displayFixture();
+const displayData = JSON.parse(displayRaw);
+const checkedWeek = (rows = demo.rows) =>
+  validateBrief(weekData, "preview", rows, new Date("2026-12-21T04:00Z"));
+
 const privateShape = {
   ...sample, origin: "frankfurter", provider: "RBA", attribution: "Source: RBA 2026",
   source_url: "https://www.rba.gov.au/statistics/frequency/exchange-rates.html",
@@ -49,6 +77,8 @@ function textFields(t) {
       replaceChildren(...rows) { this.rows = rows; },
       append(...values) { this.rows.push(...values); },
     }]));
+  Object.defineProperty(fields.releases, "children", { get() { return this.rows; } });
+  fields["week-credit"].querySelector = (tag) => fields["week-credit"].rows.find((node) => node.tag === tag);
   fields.ranges.querySelectorAll = () => [];
   fields.amount.value = "1,000";
   fields.reference.value = "930";
@@ -344,24 +374,17 @@ for (const weekly of ["absent", "invalid", "available"]) {
   test("1M → 6M → 1M with weekly releases " + weekly, (t) => exerciseRanges(t, weekly));
 }
 
-async function exerciseRanges(t, weekly) {
-  // Synthetic quotes switch from opposing effects to two negative contributions.
-  const quotes = {
-    "2026-06-18": [0.70, 1120], "2026-11-18": [0.65, 910], "2026-12-18": [0.60, 900],
-  };
-  const rows = demo.rows.filter((row) => row.date >= "2026-06-17").map(({ date }, i) => {
-    const [aud_usd, aud_krw] = quotes[date] ?? [0.60, 850 + i];
-    return { date, aud_usd, aud_krw };
-  });
-  const data = { ...publicShape, coverage_start: rows[0].date, rows };
+function dashboardFields(t, dataset) {
   const fields = textFields(t);
   const buttons = [];
   const events = { addEventListener(type, fn) { this[type] = fn; } };
   for (const field of [...Object.values(fields), ...fields.quick]) Object.assign(field, events);
-  document.documentElement = { dataset: {
-    snapshot: weekly === "available" ? "demo" : "public",
-    weekly: weekly === "absent" ? undefined : "available",
-  } };
+  document.documentElement = { dataset };
+  const languages = ["ko", "en"].map((language) => ({
+    ...events, dataset: { language }, setAttribute: fields.plot.setAttribute,
+  }));
+  const query = document.querySelectorAll;
+  document.querySelectorAll = (selector) => selector === "[data-language]" ? languages : query(selector);
   const create = document.createElement;
   document.createElement = (tag) => ({ ...create(tag), ...events, setAttribute: fields.plot.setAttribute });
   document.createDocumentFragment = () => ({ rows: [], append(row) { this.rows.push(row.cells); } });
@@ -379,6 +402,23 @@ async function exerciseRanges(t, weekly) {
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
   }
+  return { fields, buttons, settings, languages };
+}
+
+async function exerciseRanges(t, weekly) {
+  // Synthetic quotes switch from opposing effects to two negative contributions.
+  const quotes = {
+    "2026-06-18": [0.70, 1120], "2026-11-18": [0.65, 910], "2026-12-18": [0.60, 900],
+  };
+  const rows = demo.rows.filter((row) => row.date >= "2026-06-17").map(({ date }, i) => {
+    const [aud_usd, aud_krw] = quotes[date] ?? [0.60, 850 + i];
+    return { date, aud_usd, aud_krw };
+  });
+  const data = { ...publicShape, coverage_start: rows[0].date, rows };
+  const { fields, buttons, settings } = dashboardFields(t, {
+    snapshot: weekly === "available" ? "demo" : "public",
+    weekly: weekly === "absent" ? undefined : "available",
+  });
   const fetch = t.mock.method(globalThis, "fetch", async (url) => ({
     ok: true, json: () => {
       if (url.pathname.endsWith("brief.json")) return weekly === "available" ? demoBrief : { invalid: true };
@@ -777,3 +817,129 @@ test("only local previews can check an older week later, and never a future week
   await assert.rejects(loadBrief("preview", true, demo.rows, read));
   assert.equal(read.mock.calls[0].arguments[0].href, new URL("../data/public/brief.json", import.meta.url).href);
 });
+
+test("display data is bound to exact comparison quotes, links, timing and bilingual text", async () => {
+  const newer = [...demo.rows, { date: "2026-12-21", aud_krw: 910, aud_usd: 0.70 }];
+  assert.deepEqual(await validateSummary(displayRaw, checkedWeek(newer), displayPin), displayData);
+  const [decision, later, bok] = weekData.sources;
+  const [item] = displayData.items;
+  assert.equal(item.source_id, decision.id);
+  for (const edit of [
+    { week_start: "2026-12-07" }, { extra: "" }, { schema_version: 2 }, { direction: { ko: "한글", en: "English" } },
+    { items: [item, item] }, { items: [{ ...item, source_id: bok.id }] },
+    { items: [{ ...item, source_id: later.id }] }, { items: [{ ...item, extra: 1 }] },
+    { items: [{ ...item, text: { ko: item.text.en, en: item.text.ko } }] },
+    { items: [{ ...item, text: { ...item.text, en: "<script>unsafe</script>" } }] },
+    { items: [{ ...item, text: { ...item.text, en: "Visit https://invalid.example" } }] },
+    { items: [{ ...item, text: { ...item.text, en: item.text.en.replace("2.70", "2.75") } }] },
+  ]) {
+    await assert.rejects(validateSummary(JSON.stringify({ ...displayData, ...edit }) + "\n", checkedWeek(), displayPin));
+  }
+  for (const raw of ["", "{}", "x".repeat(8193), displayRaw.replace("{", '{"schema_version":1,')]) {
+    await assert.rejects(validateSummary(raw, checkedWeek(), displayPin));
+  }
+  for (const edit of [
+    (e) => { e.before.aud_usd += 0.0000001; }, (e) => { e.after.aud_krw += 0.0000001; },
+    (e) => { e.data.sources[0].later = true; }, (e) => { e.data.sources[1].url += "1"; },
+    (e) => { e.data.status = "partial"; }, (e) => { e.data.origin = "fixture"; },
+    (e) => { e.data.sources.reverse(); },
+  ]) {
+    const edition = structuredClone(checkedWeek());
+    edit(edition);
+    await assert.rejects(validateSummary(displayRaw, edition, displayPin));
+  }
+});
+
+test("optional data is never requested off loopback, across origins or without the preview marker", async (t) => {
+  globalThis.location = { hostname: "example.org", origin: "null" };
+  t.after(() => { delete globalThis.location; });
+  await assert.rejects(loadSummary(checkedWeek(), displayPin, assert.fail));
+  globalThis.location = { hostname: "localhost", origin: "http://localhost:8005" };
+  await assert.rejects(loadSummary(checkedWeek(), displayPin, assert.fail));
+  const get = async () => ({ ok: true, json: () => weekData });
+  const edition = await loadBrief("preview", true, demo.rows, get);
+  assert.equal(edition.supplement, undefined);
+  assert.equal((await loadBrief("public", true, demo.rows, get)).supplement, undefined);
+  assert.equal(await loadBrief("preview", false, demo.rows, assert.fail), null);
+});
+
+for (const outcome of ["valid", "malformed", "older", "missing"]) {
+  test("delayed local weekly text, KO → EN → KO, 1M → 6M → 1M: " + outcome, async (t) => {
+    const { fields, languages, buttons } = dashboardFields(t, {
+      snapshot: "preview", weekly: "available", summary: displayPin,
+    });
+    // Imported files use the Node file origin. The transport below never opens a socket.
+    globalThis.location = { hostname: "127.0.0.1", origin: new URL(import.meta.url).origin };
+    t.after(() => { delete globalThis.location; });
+    const responses = [];
+    const snapshot = { ...publicShape, rows: demo.rows, coverage_start: demo.coverage_start };
+    const get = t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (url.pathname.endsWith("/data/weekly-summary.json")) {
+        assert.equal(url.href, new URL("../data/weekly-summary.json", import.meta.url).href);
+        assert.equal(options.mode, "same-origin");
+        assert.equal(options.redirect, "error");
+        assert.equal(options.credentials, "omit");
+        return new Promise((resolve) => responses.push((raw) => resolve({
+          ok: Boolean(raw), url: url.href, headers: new Headers(), text: () => raw,
+        })));
+      }
+      return { ok: true, json: () => url.pathname.endsWith("/brief.json") ? weekData : snapshot };
+    });
+    t.mock.method(globalThis.echarts, "init", () => ({ resize() {}, setOption() {} }));
+    await import("../js/main.js?details=" + outcome);
+    async function until(done) {
+      for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 2));
+      assert.ok(done());
+    }
+    await until(() => responses.length === 1);
+    const direction = fields["week-direction"];
+    const row = (i) => fields.releases.children[i].children[2].children;
+    const range = (value) => buttons.find((button) => button.value === value);
+    assert.ok(direction.hidden);
+    assert.equal(row(0).length, 1);
+    assert.equal(row(1)[0].href, weekData.sources[1].url);
+    assert.equal(row(1)[1].textContent, "*");
+    if (outcome === "older") {
+      const pending = fields.retry.click();
+      await until(() => responses.length === 2);
+      responses[1]("");
+      await pending;
+    }
+    fields.reference.value = "941";
+    fields.reference.input();
+    fields.amount.value = "15,000";
+    fields.amount.input();
+    range("6M").click();
+    languages[1].click();
+    const link = row(0)[0];
+    assert.equal(link.textContent, copy.en.releases.decision);
+    responses[0](outcome === "malformed" ? "{" : outcome === "missing" ? "" : displayRaw);
+    if (outcome === "valid") {
+      await until(() => !direction.hidden);
+      assert.equal(row(0)[0], link);
+      assert.equal(row(0)[1].textContent, "The cash rate target stayed at 2.70%.");
+      assert.equal(row(1).length, 2);
+      assert.equal(row(2).length, 1);
+      assert.equal(direction.textContent, displayData.direction.en);
+      assert.match(fields["week-credit"].rows[1].textContent, /Decision statement/);
+    } else {
+      await new Promise((r) => setTimeout(r, 15));
+      assert.ok(direction.hidden);
+      assert.equal(row(0).length, 1);
+    }
+    languages[0].click();
+    assert.equal(range("6M")["aria-pressed"], "true");
+    range("1M").click();
+    assert.equal(fields.reference.value, "941");
+    assert.equal(fields.amount.value, "15,000");
+    assert.equal(fields["custom-mode"].checked, true);
+    assert.equal(row(0)[0].href, weekData.sources[0].url);
+    assert.equal(fields.releases.children.length, 3);
+    assert.equal(row(0).length, outcome === "valid" ? 2 : 1);
+    if (outcome === "valid") {
+      assert.equal(direction.textContent, displayData.direction.ko);
+      assert.equal(row(0)[1].textContent, "기준금리 목표치를 2.70%로 동결했습니다.");
+    }
+    assert.equal(get.mock.callCount(), outcome === "older" ? 6 : 3);
+  });
+}

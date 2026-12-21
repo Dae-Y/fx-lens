@@ -2,6 +2,14 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 21 Dec 2026 · Phase 6D local dashboard
+
+The local commits are `2d85f0e` (6B design) and `0731d07` (6C implementation). A clean export of the second commit passed 605 Python and 44 Node tests. The [dashboard commands](WEEKLY_SUMMARY.md#preview-the-dashboard) then built and checked both December weeks twice. Identical inputs preserved file times. Python and JS agreed on both comparisons and the bilingual text. Each edition kept two Korean links without inferred figures. On port 8005 all 24 files matched over HTTP for each week and nine excluded paths returned 404. The server was left on 7–13 Dec.
+
+The [offline checks](#repeatable-checks) passed for plain and demo builds (20 and 22 files), publication fixtures, whitespace, JS syntax and Git guards. The standard Python suite passed 607 tests and skipped nine optional SDK tests. The isolated suite passed all 616. Temporary public builds with and without weekly links passed the allowlist and private marker checks. Both Node modes passed (two files, 50 tests). Delayed, invalid, stale and missing responses kept links usable through language and period changes.
+
+The final copy gives AUD and KRW returns against USD to two decimals. The ABS row keeps the month, unemployment rate and employment change. The full local record retains the level. Both pinned weeks matched the archived blobs. The rendered KO and EN rows matched each comparison. The final checks passed 611 Python tests plus nine in the isolated SDK environment, 50 Node tests, actionlint 1.7.12, builds and Git guards. Next, publish the checked templates through the weekly jobs.
+
 ## 21 Dec 2026 · Phase 6C local summaries
 
 The [offline commands and recovery steps](WEEKLY_SUMMARY.md) passed. The 7–13 Dec edition came from local `f9fbef0`. Public HTTPS supplied both files at `6cb39dc` for 14–20 Dec. All 2,931 BNM sessions matched. The dated RBA decision and ABS labour table passed live checks on 21 Dec. Separate v2 records preserved the original preview and v1 evidence. Rechecking both kept bytes and modification times unchanged.

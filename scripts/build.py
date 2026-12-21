@@ -32,6 +32,7 @@ VENDOR = {
 DEMO = "data/demo-rates.json"
 DEMO_BRIEF = "data/demo-brief.json"
 PREVIEW = "data/bnm-preview.json"
+SUMMARY_MODULE = "js/utils/summary.js"
 PAGES_BASE = "https://dae-y.github.io/fx-lens/"
 BLOCKED = re.compile(
     rb"sourceMappingURL|data/private/|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
@@ -71,6 +72,10 @@ def select_mode(files: dict[str, bytes], mode: str) -> None:
     if brief.PUBLIC in files or DEMO_BRIEF in files:
         attributes += ' data-weekly="available"'
     files["index.html"] = files["index.html"].replace(marker, attributes.encode())
+    if SUMMARY_MODULE not in files:
+        for name in ("js/utils/brief.js", "js/i18n/index.js"):
+            lines = files[name].splitlines(keepends=True)
+            files[name] = b"".join(line for line in lines if not line.rstrip().endswith(b"// summary-only"))
     if mode in ("public", "unavailable"):
         # Keep local endpoints and preview captions out of public builds.
         for name in ("js/utils/snapshot.js", "js/utils/brief.js", "js/i18n/index.js"):
@@ -131,7 +136,7 @@ def check_paths(files: dict[str, bytes]) -> None:
         if name in visited:
             continue
         visited.add(name)
-        if name not in WEB:
+        if name not in WEB and name != SUMMARY_MODULE:
             continue
         source = files[name].decode("utf-8")
         if name.endswith(".js"):

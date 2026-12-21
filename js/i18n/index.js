@@ -3,6 +3,7 @@ import { timestamp } from "../utils/dates.js";
 export const copy = {
   ko: {
     weekly: "주간 경제 발표",
+    decisionCredit: "결정문", // summary-only
     bok: "한국은행",
     loadingWeek: "발표 자료를 불러오는 중입니다.",
     noWeek: "아직 확인된 주간 자료가 없습니다.",
@@ -111,6 +112,7 @@ export const copy = {
   },
   en: {
     weekly: "Weekly economic releases",
+    decisionCredit: "Decision statement", // summary-only
     bok: "Bank of Korea",
     loadingWeek: "Checking releases…",
     noWeek: "No verified edition yet.",
