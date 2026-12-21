@@ -2,6 +2,14 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 21 Dec 2026 · v1.0.0 released
+
+[FX Lens v1.0.0](https://github.com/Dae-Y/fx-lens/releases/tag/v1.0.0) shipped with the Phase 6D dashboard (`4850dc2`) and Phase 6E automation (`81f6886`). Development is complete and the project has moved into maintenance.
+
+The [push](https://github.com/Dae-Y/fx-lens/actions/runs/50729078003) passed CI and deployed the existing links. The manual [news check](https://github.com/Dae-Y/fx-lens/actions/runs/50729305663) confirmed three releases for 14–20 December. [Weekly publication](https://github.com/Dae-Y/fx-lens/actions/runs/50729442943) added only `summary.json` to `fx-data` (`924c662`). All 24 files on [GitHub Pages](https://dae-y.github.io/fx-lens/) matched a clean build byte for byte. The manual [rates refresh](https://github.com/Dae-Y/fx-lens/actions/runs/50729739213) confirmed 2,931 observations through 18 December and left the weekly files intact. No further commit or deployment was needed.
+
+GitHub Actions checks BNM rates at 5.15 pm on weekdays and publishes weekly economic releases at 7.15 am on Mondays. Python templates generate the Korean and English summaries. Live OpenAI API calls remain on hold. The first scheduled runs on this version were still pending at release.
+
 ## 21 Dec 2026 · Phase 6E weekly publication
 
 The [weekly jobs](FIRST_DEPLOYMENT.md#weekly-publication) now check dated releases, validate the handover and publish bilingual templates with the existing links. The daily writer still owns only rates. A missing summary can be added on its own. Later rates and unchanged figures preserve the original comparison and access date.
@@ -40,6 +48,17 @@ The [proposal](AI_BRIEFS.md) uses a template for the 8 Dec decision. An in-memor
 
 Part B (`77debed`) is local only. No SDK, model request, account change or workflow change. Review reuse permissions and how to reserve a single paid attempt before considering integration.
 
+## 20 Dec 2026 · Phase 6A deployment
+
+[Push run 50608031737](https://github.com/Dae-Y/fx-lens/actions/runs/50608031737) verified, built and deployed `74bc022`. Collection and both writers were skipped. All 22 files in artifact `17358224894` matched the tested code and [unchanged data](https://github.com/Dae-Y/fx-lens/commit/f9fbef042a8458e9e54247214c3873ff920ae918). The site and both JSON files returned HTTP 200. The pre-push and served SHA-256 hashes matched.
+
+| File | Coverage | SHA-256 |
+| --- | --- | --- |
+| `rates.json` | Through 18 Dec | `f1dedab15145cb841dacff8a6aacfd00eca7f09c4651a3d2cf89dc2bd2894560` |
+| `brief.json` | 7–13 Dec, complete | `b36cc6fc3fea08ba31306ed64fda9231b02c5b77272379e21d0e6b2dfe19d1e3` |
+
+`gh api` showed no scheduled run yet. Check the 14–20 Dec week after Monday 21 Dec at 07:15 AWST. Confirm the run includes the fix and check the published dates.
+
 ## 20 Dec 2026 · Phase 6A Part B, local figures
 
 **Local figures.** The [evidence commands](EVIDENCE.md#run-a-check) passed with the synthetic example and the 7–13 Dec preview. Repeats preserved bytes and modification times. The open week failed both live and offline checks as expected. The [8 Dec RBA decision](https://www.rba.gov.au/media-releases/2026/mr-26-33.html) held the target at 4.85%. The two Korean items stayed link-only. Separate probes confirmed a 25 bp rise on 3 Nov 2026 and a 25 bp cut on 12 Aug 2025. The latter had no release time. The [ABS November issue](https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/nov-2026) gave seasonally adjusted unemployment of 4.8%, employment of 14,731,100 and a monthly gain of 17,900.
@@ -59,6 +78,16 @@ The live weekly check and [preview](../FX-LENS-SETUP.md#preview-weekly-releases)
 **Independent replay.** At `34e19b0` a synthetic week with three links and no RBA releases was `partial`. The same week passed with three fresh indexes after close. An expired HTTP date with no Age header and a newer row without a time both exposed gaps in the first fix. The reader now rejects both. All 153 weekly tests passed, including the year boundary, a Friday holiday and releases after noon. The live week of 14–20 Dec is still open. Check the scheduled run after 07:15 on 21 Dec.
 
 An export of the staged files passed the [offline checks](#repeatable-checks) without the local evidence tools. Python passed 392 tests and Node passed 44. Both weekly fixture runs, the 20-file plain build, the 22-file demo, actionlint and the Git guards passed.
+
+## 20 Dec 2026 · Phase 5B, first weekly publication
+
+I pushed `770328f`, `35a93fc` and [`34e19b0`](https://github.com/Dae-Y/fx-lens/commit/34e19b0ada5a030032f2faf4c648bad460597688) by fast-forward. The [push](https://github.com/Dae-Y/fx-lens/actions/runs/50594475597) passed CI and deployed 21 files from `43d5075` without writing data. The [local live check](WEEKLY_SOURCES.md#check-a-week-locally) found three links. Both manual news modes require the weekly flag, so I set only `FX_WEEKLY_NEWS_ENABLED` from absent to `true`.
+
+The read-only [news-check](https://github.com/Dae-Y/fx-lens/actions/runs/50594794030) matched the source IDs and exclusions. The manual [news-publish](https://github.com/Dae-Y/fx-lens/actions/runs/50594882727) passed verification, collection, revalidation, writing, build and deployment at 15:11 AWST. Both runs skipped the daily writer. [`f9fbef0`](https://github.com/Dae-Y/fx-lens/commit/f9fbef042a8458e9e54247214c3873ff920ae918) added only [brief.json](https://dae-y.github.io/fx-lens/data/public/brief.json). The complete 7–13 Dec edition links the RBA decision and the Bank of Korea releases on national income and the balance of payments. All three links returned HTTP 200. The change from 4 to 11 Dec was −₩5.22 per A$1.
+
+The [repeatable checks](#repeatable-checks) passed with 342 Python and 44 Node tests, actionlint 1.7.12, the fixture replay, Git guards and plain, demo and temporary public builds. Both Pages artifacts matched clean rebuilds and live HTTPS responses. Deployment `8700653235` served all 22 files from artifact `17353471157`. The rates blob stayed `3b38588359e251cef912d221a3287a21bd6357a7` with 2,931 sessions through 18 Dec. Offline replay preserved both files and the verification time. Node checks kept the week fixed across 1M and 6M in both languages.
+
+`gh api` confirmed all three publication flags were `true` and both environments still allowed only `main`. Next, check the first scheduled runs on 21 Dec at 07:15 AWST for news (20 Dec 23:15 UTC) and 17:15 AWST for rates (21 Dec 09:15 UTC). Only manual and push runs have been verified.
 
 ## 19 Dec 2026 · Phase 5A, local review
 
