@@ -2,6 +2,22 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 21 Dec 2026 · Phase 6C local summaries
+
+The [offline commands and recovery steps](WEEKLY_SUMMARY.md) passed. The 7–13 Dec edition came from local `f9fbef0`. Public HTTPS supplied both files at `6cb39dc` for 14–20 Dec. All 2,931 BNM sessions matched. The dated RBA decision and ABS labour table passed live checks on 21 Dec. Separate v2 records preserved the original preview and v1 evidence. Rechecking both kept bytes and modification times unchanged.
+
+Both bilingual previews matched the sources. The 8 Dec hold was 4.85% (Source: RBA 2026). The 17 Dec ABS release gave November seasonally adjusted unemployment of 4.8% and employment of 14,731,100, up 17,900. Four Korean links stayed link-only. Both currencies weakened against USD. AUD fell further in the first comparison (−₩5.22 per A$1) and the won in the second (+₩4.34).
+
+The [repeatable checks](#repeatable-checks) passed for Python (596 passed, nine optional SDK tests skipped), Node (44), plain and demo builds (20 and 22 files), fixtures and Git guards. The isolated SDK environment passed all 605 Python tests, including HTTP serialisation, errors and redirects. SQLite blocked a second process and restarts after crashes around a simulated send. The mock sent once locally. No external model request, owner state, workflow or deployment. Next, integrate the verified text into the local weekly preview.
+
+## 21 Dec 2026 · Phase 6C verification on hold
+
+At `77debed`, the working tree and local history have no `scripts.weekly_summary` module or equivalent tests. Its `--help`, `--preview --week 2026-12-07`, `--fixture` and `--mock` commands failed at import. The bilingual output, SDK serialisation and SQLite safeguards against concurrent or interrupted requests remain unverified. Recover the 6C implementation, tests and matching schema 2 evidence before repeating the checks. No commit, 6D work or server on port 8005.
+
+**Offline checks.** With `.venv/bin/python -m`, both `scripts.preview_weekly` and `scripts.evidence` passed `--check --week 2026-12-07`. Only schema 1 was available for that week. All 2,931 BNM sessions matched local `origin/fx-data`. The two editions differed only in verification time. The 4–11 Dec change was −₩5.22 per A$1 (AUD −₩15.49, KRW +₩10.27). The RBA held its target at 4.85% and both Korean releases remained links only.
+
+Two `--fixture` runs each for `scripts.weekly` and `scripts.evidence` left their synthetic files unchanged. The [repeatable checks](#repeatable-checks) passed for the existing Python and Node suites (535 and 44 tests), plain and demo builds (20 and 22 files), whitespace and both Git guards. No live requests or deployment.
+
 ## 20 Dec 2026 · Phase 6B, local design
 
 The [proposal](AI_BRIEFS.md) uses a template for the 8 Dec decision. An in-memory Python check matched the bilingual example, three links and the −₩5.22 move (AUD −₩15.49, KRW +₩10.27). Synthetic checks covered mixed, link-only, late, holiday, incomplete and unapproved cases. The revised ABS example passed and 17 altered outputs failed. Both cost estimates and the reuse inputs checked out.

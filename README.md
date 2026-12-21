@@ -28,4 +28,4 @@ python3 -m http.server 8003 --bind 127.0.0.1 --directory dist
 
 Open [the demo](http://127.0.0.1:8003/). The [setup guide](FX-LENS-SETUP.md) covers tests, calculations and a separate [preview with real links](FX-LENS-SETUP.md#preview-weekly-releases).
 
-[Local economic figures](docs/EVIDENCE.md) · [Deployment and recovery](docs/FIRST_DEPLOYMENT.md) · [Development notes](docs/PROGRESS.md) · [MIT code licence](LICENSE)
+[Local economic figures](docs/EVIDENCE.md) · [Bilingual weekly summaries](docs/WEEKLY_SUMMARY.md) · [Deployment and recovery](docs/FIRST_DEPLOYMENT.md) · [Development notes](docs/PROGRESS.md) · [MIT code licence](LICENSE)

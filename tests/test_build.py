@@ -439,6 +439,9 @@ def test_local_evidence_never_enters_refresh_preview_or_distribution(site, appro
     monkeypatch.setattr(news_sources, "fetch", weekly.sample)
     marker = b"PRIVATE-LOCAL-FACT-MARKER"
     for name in ("FX-LENS-PHASE-6A-CODEX.md", "FX-LENS-PHASE-6B-CODEX.md",
+                 "FX-LENS-PHASE-6C-RECOVERY.md", "FX-LENS-PHASE-6D-CODEX.md",
+                 ".cache/summary-inputs/2026-12-14/brief.json", f"{evidence.BASE}/archive/2026-12-14.json",
+                 "trial.sqlite3", "requests.json", "scripts/summary_trial.py",
                  ".cache/evidence/live/2026-12-14.json", f"{evidence.BASE}/live/2026-12-14.json",
                  f"{evidence.BASE}/fixture/2026-12-14.json"):
         path = site / name
