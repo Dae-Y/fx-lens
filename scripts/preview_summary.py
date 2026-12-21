@@ -2,8 +2,6 @@
 
 import argparse
 import ctypes
-import hashlib
-import json
 import os
 import sys
 from dataclasses import asdict
@@ -14,24 +12,11 @@ from tempfile import TemporaryDirectory
 from . import brief, build, key_guard, preview_weekly, weekly_summary
 from .public_rates import PERTH, ROOT, safe_path
 from .rates import Rates, parse_day
+from .public_summary import compact, pin
 
 OUTPUT = ".cache/summary-preview/dist"
 DISPLAY = "data/weekly-summary.json"
 ALLOWED = {*preview_weekly.ALLOWED, build.SUMMARY_MODULE, DISPLAY}
-
-
-def compact(value) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
-
-
-def binding(edition, rates: Rates) -> bytes:
-    """Match JS JSON.stringify for the two bounded BNM pairs and ordered public links."""
-    def pair(key):
-        return [int(n) if float(n).is_integer() else n for n in rates[parse_day(edition[key])]]
-
-    sources = [[s[k] for k in ("id", "publisher", "published_at", "title", "url", "later")]
-               for s in edition["sources"]]
-    return compact([edition["verified_at"], edition["status"], pair("rate_start"), pair("rate_end"), sources])
 
 
 def display(result: weekly_summary.Summary, rates: Rates) -> tuple[bytes, str]:
@@ -46,7 +31,7 @@ def display(result: weekly_summary.Summary, rates: Rates) -> tuple[bytes, str]:
     if len(raw) > 8192:
         raise build.BuildError("Oversized summary.")
     # Only public display bytes and public observations contribute to this integrity check.
-    return raw, hashlib.sha256(raw + binding(edition, rates)).hexdigest()
+    return raw, pin(raw, edition, rates)
 
 
 def assemble(root: Path, start: date, now: datetime):
@@ -58,10 +43,7 @@ def assemble(root: Path, start: date, now: datetime):
     files[build.SUMMARY_MODULE] = build.regular_file(root, build.SUMMARY_MODULE).read_bytes()
     files[DISPLAY] = raw
     build.select_mode(files, "preview")
-    marker = b'data-weekly="available"'
-    if files["index.html"].count(marker) != 1 or b"data-summary=" in files["index.html"]:
-        raise build.BuildError("Invalid preview marker.")
-    files["index.html"] = files["index.html"].replace(marker, marker + f' data-summary="{checksum}"'.encode())
+    build.mark_summary(files, checksum)
     if set(files) != ALLOWED:
         raise build.BuildError("Unexpected preview files.")
     return files

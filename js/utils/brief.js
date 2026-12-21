@@ -119,8 +119,8 @@ export async function loadBrief(mode, available, rows, get = fetch) {
   requireValid(response.ok);
   const edition = validateBrief(await response.json(), mode, rows);
   const pin = globalThis.document?.documentElement?.dataset.summary; // summary-only
-  if (mode === "preview" && /^[a-f0-9]{64}$/.test(pin)) { // summary-only
-    edition.supplement = () => import("./summary.js").then(({ loadSummary }) => loadSummary(edition, pin, get)); // summary-only
+  if (mode !== "demo" && /^[a-f0-9]{64}$/.test(pin)) { // summary-only
+    edition.supplement = () => import("./summary.js").then(({ loadSummary }) => loadSummary(edition, pin, get, mode)); // summary-only
   } // summary-only
   return edition;
 }

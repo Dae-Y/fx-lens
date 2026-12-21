@@ -26,6 +26,8 @@ In another terminal, run these commands from the project root. The preview reads
 
 Open the [weekly preview](http://127.0.0.1:8004/). Look for **BNM local preview** or **BNM 로컬 미리보기**. To reopen a saved preview offline, skip the first command. The date selects the Monday of a completed Perth week. The latest rate on the chart can be newer. A fresh check needs a current local snapshot and the live indexes may have changed.
 
+For a [bilingual preview](docs/WEEKLY_SUMMARY.md#preview-the-dashboard) on port 8005, use a checked week and its matching local evidence. The [live dashboard](https://dae-y.github.io/fx-lens/) uses the same templates. The scheduled jobs need no local files, API key or model.
+
 ## Run the checks
 
 Use Bash, Git and Node.js 24. The first install needs a package index. The tests use local fixtures. There’s no npm install.
@@ -35,6 +37,7 @@ Use Bash, Git and Node.js 24. The first install needs a package index. The tests
 .venv/bin/python -m pip check
 .venv/bin/python -m pytest -q
 node --test
+.venv/bin/python -m scripts.weekly_summary --fixture
 .venv/bin/python -m scripts.bnm --fixture --from 2026-12-17 --to 2026-12-18
 .venv/bin/python -m scripts.refresh_rates --fixture tests/fixtures/frankfurter-rba.json --from 2026-12-17 --to 2026-12-18
 .venv/bin/python -m scripts.build

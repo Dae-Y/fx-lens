@@ -272,7 +272,7 @@ def labour(doc: Document, url: str):
     }
 
 
-def check_values(kind, period, values):
+def check_values(kind, period, values, *, display=False):
     """Validate the same constrained vocabulary on extraction and offline replay."""
     require(all(isinstance(v.value, str) and v.revision in (None, "preliminary", "revised")
                 for v in values.values()))
@@ -289,10 +289,12 @@ def check_values(kind, period, values):
             require(re.fullmatch(r"[+-][1-9][0-9]{0,3}", points) and (points[0] == "+") == (action == "raise"))
         percentage = values[TARGET].value
     else:
-        require(kind == "labour" and set(values) == {RATE, LEVEL, MOVEMENT})
-        require(re.fullmatch(r"[1-9][0-9]{0,8}", values[LEVEL].value))
+        expected = {RATE, MOVEMENT} if display else {RATE, LEVEL, MOVEMENT}
+        require(kind == "labour" and set(values) == expected)
         require(re.fullmatch(r"0|[+-][1-9][0-9]{0,8}", values[MOVEMENT].value))
-        require(int(values[LEVEL].value) > int(values[MOVEMENT].value))
+        if not display:
+            require(re.fullmatch(r"[1-9][0-9]{0,8}", values[LEVEL].value))
+            require(int(values[LEVEL].value) > int(values[MOVEMENT].value))
         percentage = values[RATE].value
     require(re.fullmatch(r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,4})?", percentage)
             and Decimal(percentage) <= 100)

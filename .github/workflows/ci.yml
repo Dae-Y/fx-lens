@@ -34,7 +34,11 @@ jobs:
             # A reviewed recovery PR may restore public files on fx-data.
             test "$GITHUB_BASE_REF" = fx-data
             if [ "$tracked" != data/public/rates.json ]; then
-              test "$tracked" = $'data/public/brief.json\ndata/public/rates.json'
+              if [ "$tracked" != $'data/public/brief.json\ndata/public/rates.json' ]; then
+                test "$tracked" = $'data/public/brief.json\ndata/public/rates.json\ndata/public/summary.json'
+                test -f data/public/summary.json
+                test ! -L data/public/summary.json
+              fi
               test -f data/public/brief.json
               test ! -L data/public/brief.json
             fi

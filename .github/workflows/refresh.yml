@@ -9,7 +9,7 @@ name: Refresh and Pages
   workflow_dispatch:
     inputs:
       mode:
-        description: Dry run tests fixtures. Refresh writes rates. Deploy reuses data. News check reads feeds. News publish writes weekly links.
+        description: Dry run tests fixtures. Refresh writes rates. Deploy reuses data. News check verifies releases. News publish updates links and summaries.
         required: true
         type: choice
         default: dry-run
@@ -77,11 +77,15 @@ jobs:
         name: Check the data branch file list
         working-directory: published
         run: |
+          test -z "$(git ls-tree -r HEAD | grep -v '^100644 blob ' || true)"
           files=$(git ls-tree -r --name-only HEAD)
           test -z "$files" || test "$files" = data/public/rates.json ||
-            test "$files" = $'data/public/brief.json\ndata/public/rates.json'
+            test "$files" = $'data/public/brief.json\ndata/public/rates.json' ||
+            test "$files" = $'data/public/brief.json\ndata/public/rates.json\ndata/public/summary.json'
       - name: Validate and refresh the public snapshot
-        run: python3 -m scripts.public_rates --refresh
+        run: |
+          python3 -m scripts.public_rates --refresh
+          python3 -m scripts.build --require-public
       - name: Review the single allowed change
         working-directory: published
         run: |
@@ -146,7 +150,7 @@ jobs:
           python3 -m scripts.public_rates --check-approval
       - *data
       - *tree
-      - name: Check public release indexes
+      - name: Check public release indexes, dated figures and bilingual summaries
         id: collect
         run: python3 -m scripts.weekly --candidate
 
@@ -180,18 +184,24 @@ jobs:
           test -n "$FETCH_BASE"
           test "$(git -C published rev-parse HEAD)" = "$FETCH_BASE"
           python3 -m scripts.weekly --persist
+          python3 -m scripts.build --require-public
       - name: Review only the weekly edition
         working-directory: published
         run: |
           git add -- data/public/brief.json
+          if [ -f data/public/summary.json ] || git ls-files --error-unmatch -- data/public/summary.json >/dev/null 2>&1; then
+            git add -- data/public/summary.json
+          fi
           git diff --cached --name-only
           git diff --cached --check
           python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" check
           python3 "$GITHUB_WORKSPACE/scripts/key_guard.py" history
           if ! git diff --cached --quiet; then
-            test "$(git diff --cached --name-only)" = data/public/brief.json
+            staged=$(git diff --cached --name-only)
+            test "$staged" = data/public/brief.json || test "$staged" = data/public/summary.json ||
+              test "$staged" = $'data/public/brief.json\ndata/public/summary.json'
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "data: update weekly release links"
+              commit -m "data: update weekly links and summaries"
           fi
       - *persist
 

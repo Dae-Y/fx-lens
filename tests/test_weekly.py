@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import brief, news_sources as news, weekly
+from scripts import brief, news_sources as news, public_summary, weekly
 from scripts.news_sources import NewsError, Release
 from scripts.public_rates import PERTH
 from scripts.rates import Pair
@@ -238,7 +238,7 @@ def test_offline_cli_and_trusted_writer(tmp_path, monkeypatch, capsys):
     assert "Excluded abs companion (1)" in report and "Sample monetary" not in report
     name, encoded = output.read_text().strip().split("=", 1)
     assert name == "candidate" and len(output.read_text().splitlines()) == 1
-    assert base64.b64decode(encoded) == brief.encode(verified())
+    assert public_summary.unpack(base64.b64decode(encoded), RATES, NOW) == (verified(), {})
     monkeypatch.setattr(news, "fetch", Mock(side_effect=AssertionError))
     monkeypatch.setenv("NEWS_CANDIDATE", encoded)
     assert weekly.main(["--persist"]) == 0
@@ -246,7 +246,7 @@ def test_offline_cli_and_trusted_writer(tmp_path, monkeypatch, capsys):
     path = tmp_path / "published" / brief.PUBLIC
     monkeypatch.setenv("NEWS_CANDIDATE", base64.b64encode(b'{"bogus":"secret-marker"}').decode())
     assert weekly.main(["--persist"]) == 1
-    assert path.read_bytes() == base64.b64decode(encoded)
+    assert path.read_bytes() == brief.encode(verified())
     captured = capsys.readouterr()
     assert "secret-marker" not in captured.err + captured.out and "unchanged" in captured.out
     assert not news.fetch.called
@@ -841,7 +841,7 @@ def test_candidate_and_preview_use_the_same_confirmation_and_log_a_timeout(tmp_p
     raw = base64.b64decode(output.read_text().split("=", 1)[1])
     preview = brief.collect(NOW, RATES, start=START)
     assert preview["status"] == "complete"
-    assert brief.validate(raw, RATES, NOW, candidate=True) == brief.validate(
+    assert public_summary.unpack(raw, RATES, NOW)[0] == brief.validate(
         brief.encode(preview), RATES, NOW, preview=True)
 
     def timeout(feed, number):

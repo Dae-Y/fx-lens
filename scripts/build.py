@@ -32,6 +32,7 @@ VENDOR = {
 DEMO = "data/demo-rates.json"
 DEMO_BRIEF = "data/demo-brief.json"
 PREVIEW = "data/bnm-preview.json"
+SUMMARY = "data/public/summary.json"
 SUMMARY_MODULE = "js/utils/summary.js"
 PAGES_BASE = "https://dae-y.github.io/fx-lens/"
 BLOCKED = re.compile(
@@ -64,6 +65,13 @@ def web_assets(root: Path) -> dict[str, bytes]:
     return files
 
 
+def mark_summary(files, checksum):
+    marker = b'data-weekly="available"'
+    if files["index.html"].count(marker) != 1 or b"data-summary=" in files["index.html"]:
+        raise BuildError("Invalid summary marker.")
+    files["index.html"] = files["index.html"].replace(marker, marker + f' data-summary="{checksum}"'.encode())
+
+
 def select_mode(files: dict[str, bytes], mode: str) -> None:
     marker = b'data-snapshot="unavailable"'
     if files["index.html"].count(marker) != 1:
@@ -78,7 +86,9 @@ def select_mode(files: dict[str, bytes], mode: str) -> None:
             files[name] = b"".join(line for line in lines if not line.rstrip().endswith(b"// summary-only"))
     if mode in ("public", "unavailable"):
         # Keep local endpoints and preview captions out of public builds.
-        for name in ("js/utils/snapshot.js", "js/utils/brief.js", "js/i18n/index.js"):
+        for name in ("js/utils/snapshot.js", "js/utils/brief.js", "js/i18n/index.js", SUMMARY_MODULE):
+            if name not in files:
+                continue
             lines = files[name].splitlines(keepends=True)
             files[name] = b"".join(line for line in lines if not line.rstrip().endswith(b"// local-only"))
 
@@ -93,6 +103,7 @@ def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, by
         raise BuildError("A demo cannot be deployed.")
     files = web_assets(root)
     mode = "unavailable"
+    checksum = None
     if demo:
         files[DEMO] = demo_rates()
         files[DEMO_BRIEF] = brief.encode(weekly.demo()[0])
@@ -102,11 +113,24 @@ def assets(root: Path, demo: bool, require_public: bool = False) -> dict[str, by
         rates = public_rates(root, now)
         files[PUBLIC] = bnm_json(rates)
         path = safe_path(root, "published/" + brief.PUBLIC)
-        list_files(path.parent, {"rates.json", "brief.json"})
+        names = list_files(path.parent, {"rates.json", "brief.json", "summary.json"})
         if path.exists():
-            files[brief.PUBLIC] = brief.encode(brief.validate(weekly.read(path), rates, now))
+            edition = brief.validate(weekly.read(path), rates, now)
+            files[brief.PUBLIC] = brief.encode(edition)
+        if "summary.json" in names:
+            from . import public_summary
+
+            if brief.PUBLIC not in files:
+                raise BuildError("Missing weekly edition.")
+            raw = weekly.read(safe_path(root, "published/" + SUMMARY))
+            public_summary.validate(raw, edition, rates, now)
+            files[SUMMARY] = raw
+            files[SUMMARY_MODULE] = regular_file(root, SUMMARY_MODULE).read_bytes()
+            checksum = public_summary.pin(raw, edition, rates)
         mode = "public"
     select_mode(files, mode)
+    if checksum:
+        mark_summary(files, checksum)
     return files
 
 
@@ -154,6 +178,8 @@ def check_paths(files: dict[str, bytes]) -> None:
             if name == "js/utils/snapshot.js" and asset in {PUBLIC, DEMO, PREVIEW} and asset not in files:
                 continue
             if name == "js/utils/brief.js" and asset in {brief.PUBLIC, DEMO_BRIEF} and asset not in files:
+                continue
+            if name == SUMMARY_MODULE and asset == SUMMARY and "data/weekly-summary.json" in files:
                 continue
             if asset not in files:
                 raise BuildError("Unresolved asset reference.")
@@ -203,7 +229,7 @@ def build(root: Path, demo: bool, check_only: bool = False, *, require_public: b
     output = root / "dist"
     files = assets(root, demo, require_public)
     if not check_only:
-        write_site(output, files, {*WEB, *VENDOR, DEMO, DEMO_BRIEF, PUBLIC, brief.PUBLIC})
+        write_site(output, files, {*WEB, *VENDOR, DEMO, DEMO_BRIEF, PUBLIC, brief.PUBLIC, SUMMARY, SUMMARY_MODULE})
     check(output, files)
     return len(files)
 

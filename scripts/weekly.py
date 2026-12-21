@@ -41,7 +41,7 @@ def changed_edition(previous, new):
     if previous["week_end"] > new["week_end"]:
         raise NewsError("Refusing an older edition.")
     if previous["week_end"] == new["week_end"]:
-        if (new | {"verified_at": previous["verified_at"]}) == previous:
+        if (new | {k: previous[k] for k in ("verified_at", "rates_as_of")}) == previous:
             return False
         if new["status"] == "partial" and (
                 previous["status"] != "partial" or len(previous["sources"]) > len(new["sources"])
@@ -52,26 +52,50 @@ def changed_edition(previous, new):
     return True
 
 
-def persist(root, raw, rates, now, *, fixture=False):
-    new = brief.validate(raw, rates, now, fixture=fixture, candidate=True)
-    path = safe_path(root, FIXTURE if fixture else "published/" + brief.PUBLIC)
-    if path.exists():
-        previous = brief.validate(read(path), rates, now, fixture=fixture)
-        if not changed_edition(previous, new):
-            return False
+def replace(path, raw):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = NamedTemporaryFile(dir=path.parent, prefix=".brief-", delete=False)
+    temp = NamedTemporaryFile(dir=path.parent, prefix=".weekly-", delete=False)
     try:
         with temp:
-            temp.write(brief.encode(new))
+            temp.write(raw)
             temp.flush()
             os.fsync(temp.fileno())
-        if brief.validate(read(Path(temp.name)), rates, now, fixture=fixture, candidate=True) != new:
+        if read(Path(temp.name)) != raw:
             raise NewsError("Invalid temporary file.")
         os.replace(temp.name, path)
     finally:
         Path(temp.name).unlink(missing_ok=True)
-    return True
+
+
+def persist(root, raw, rates, now, *, fixture=False, inputs=None):
+    new = brief.validate(raw, rates, now, fixture=fixture, candidate=True)
+    path = safe_path(root, FIXTURE if fixture else "published/" + brief.PUBLIC)
+    previous = brief.validate(read(path), rates, now, fixture=fixture) if path.exists() else None
+    changed = previous is None or changed_edition(previous, new)
+    if inputs is not None and not fixture:
+        from . import public_summary as summary
+
+        companion = safe_path(root, "published/" + summary.PUBLIC)
+        old = read(companion) if companion.exists() else None
+        if old is not None:
+            checked = summary.validate(old, previous, rates, now)
+            if not changed:
+                summary.preserve_matching(checked, inputs)
+        # A matching edition keeps its original timestamp and rates cut-off.
+        edition = new if changed else previous
+        updated = summary.render(edition, rates, inputs, now)
+        if updated is not None:
+            summary.validate(updated, edition, rates, now)
+        if updated != old:
+            if updated is None:
+                companion.unlink()
+            else:
+                replace(companion, updated)
+    else:
+        updated = old = None
+    if changed:
+        replace(path, brief.encode(new))
+    return changed or updated != old
 
 
 def run(args):
@@ -93,6 +117,8 @@ def run(args):
     else:
         if os.environ.get("FX_WEEKLY_NEWS_ENABLED") != "true":
             raise NewsError("Weekly publication disabled.")
+        from . import public_summary as summary
+
         rates = public_rates(ROOT, now)
         if args.candidate:
             # Compare exclusions and stable IDs with a local check without logging feed text.
@@ -101,16 +127,24 @@ def run(args):
                     print(line)
 
             data = brief.collect(now, rates, report=report_exclusion)
-            raw = brief.encode(data)
-            brief.validate(raw, rates, now, candidate=True)
-            # Only validated public metadata crosses the job boundary.
+            data = brief.validate(brief.encode(data), rates, now, candidate=True)
+            raw = summary.collect(data)
+            checked, inputs = summary.unpack(raw, rates, now)
+            display = summary.render(checked, rates, inputs, now)
+            rows = summary.validate(display, checked, rates, now) if display else {}
+            publishers = [s["publisher"] for s in data["sources"]]
+            print("Selected publishers:", ", ".join(publishers) or "none")
+            print(f"BNM noon: {data['rate_start']} to {data['rate_end']}. "
+                  f"Comparison: {bool(display)}. Release summaries: {len(rows)}. "
+                  "External model requests: 0.")
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
                 output.write("candidate=" + base64.b64encode(raw).decode("ascii") + "\n")
         else:
             encoded = os.environ["NEWS_CANDIDATE"]
             if len(encoded) > 2 * brief.MAX_BYTES:
                 raise NewsError("Unexpected handoff size.")
-            changed = persist(ROOT, base64.b64decode(encoded, validate=True), rates, now)
+            data, inputs = summary.unpack(base64.b64decode(encoded, validate=True), rates, now)
+            changed = persist(ROOT, brief.encode(data), rates, now, inputs=inputs)
             print("Edition updated." if changed else "Edition unchanged.")
             return
     if not args.fixture:

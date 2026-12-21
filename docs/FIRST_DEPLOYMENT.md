@@ -13,8 +13,8 @@ Choose `deploy` to publish the existing snapshot. Choose `refresh` to check for 
 | PR or `dry-run` (default) | [Offline CI](../.github/workflows/ci.yml) tests fixtures. No provider request, data write or artifact. |
 | `refresh` or weekdays at 17:15 Perth (`15 9 * * 1-5` UTC) | Check the full BNM series and commit only a changed `data/public/rates.json`. With Pages on, build that commit in the same run. |
 | `deploy` or a push to `main` | Skip collection and build from the latest approved snapshot with both flags on. |
-| `news-check` | With weekly collection enabled, check the official release indexes and the approved rates. No write or deployment. |
-| `news-publish` or Monday at 07:15 Perth (`15 23 * * 0` UTC) | Use the same protected weekly job to publish changed links for the last completed Perth week. |
+| `news-check` | With weekly collection enabled, check official releases, approved rates and both languages. No write or deployment. |
+| `news-publish` or Monday at 07:15 Perth (`15 23 * * 0` UTC) | Use the same protected weekly job to publish changed links and summaries for the last completed Perth week. |
 
 The [workflow](../.github/workflows/refresh.yml) checks the tips of both branches before writing and before uploading. Only the two writers have `contents: write`. The read-only build runs `python3 -m scripts.build --require-public` and again with `--check`. Only `dist/` goes to the [Pages artifact](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). Only the `github-pages` job has `pages: write` and `id-token: write`.
 
@@ -22,11 +22,13 @@ I kept publication in one run because a [push with the built-in token](https://d
 
 ## Weekly publication
 
-Weekly collection is disabled by default. Review the [sources and coverage](WEEKLY_SOURCES.md) with the local read-only check before opting in. On `main`, setting `FX_WEEKLY_NEWS_ENABLED=true` alongside `FX_PUBLIC_RATES_ENABLED=true` enables the manual checks, manual publication and the Monday schedule. The normal Pages flag still controls deployment.
+The Monday schedule and manual runs share two gates, `FX_WEEKLY_NEWS_ENABLED=true` and `FX_PUBLIC_RATES_ENABLED=true`. Deployment also requires `FX_PAGES_ENABLED=true`.
 
-Run `news-check` first. Expect `verify` and `news` to run with read access. Compare the week, selected IDs and exclusions with the local check before choosing `news-publish`.
+Run `news-check` first. Only `verify` and `news` run. Check the week, BNM cut-off, selected IDs, exclusions and summary count against the [eligible releases](WEEKLY_SOURCES.md).
 
-Both manual and scheduled publication collect fresh metadata, then `weekly` in the `fx-rates` environment checks the same data SHA and validates the proposed edition again. It can change only `data/public/brief.json`. An unchanged edition skips the commit and build. A changed edition uses its exact data commit for Pages in the same run. A daily refresh leaves the edition alone.
+On `news-publish` or the Monday schedule, the read-only collector checks the indexes and eligible dated figures. The protected `weekly` job validates the handover at the same code and data commits. It renders the [templates](WEEKLY_SUMMARY.md) offline. It can change only `data/public/brief.json` and `data/public/summary.json` in one commit. A new or corrected summary alone triggers deployment. Unchanged inputs keep the original verification date and skip the commit and deployment.
+
+A daily refresh updates only rates. The weekly comparison uses the sessions available at its original cut-off. If a delayed Friday rate arrives, run `news-check` and `news-publish` again to update that week while it’s still the latest completed week.
 
 ## Check the snapshot
 
@@ -42,12 +44,14 @@ from scripts.rates import BNM_ATTRIBUTION, BNM_SOURCE_URL
 base = "https://dae-y.github.io/fx-lens/"
 path = "data/public/rates.json"
 brief = "data/public/brief.json"
+summary = "data/public/summary.json"
 paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "origin/fx-data"], text=True).splitlines()
-assert paths in ([path], [brief, path])
+assert paths in ([path], [brief, path], [brief, path, summary])
 with urlopen(base, timeout=15) as page:
     html = page.read()
     assert page.geturl() == base and b'data-snapshot="public"' in html
     assert (b'data-weekly="available"' in html) == (brief in paths)
+    assert (b'data-summary="' in html) == (summary in paths)
 def check(name):
     with urlopen(base + name, timeout=15) as response:
         assert response.geturl() == base + name
@@ -57,6 +61,11 @@ def check(name):
 if brief in paths:
     edition = check(brief)
     print(edition["week_start"], edition["week_end"], edition["status"])
+if summary in paths:
+    details = check(summary)
+    assert all(details[key] == edition[key] for key in ("week_start", "week_end", "rate_start", "rate_end"))
+    assert {row["source_id"] for row in details["items"]} <= {s["id"] for s in edition["sources"]}
+    print(details["direction"])
 data = check(path)
 assert data["source_url"] == BNM_SOURCE_URL and data["attribution"] == BNM_ATTRIBUTION
 assert all(set(row) == {"date", "aud_usd", "aud_krw"} for row in data["rows"])
@@ -74,7 +83,7 @@ The approval’s `coverage_start` is the query date. The snapshot starts on the 
 
 ## Access and first publication
 
-Keep code publication, data publication and site launch separate. For a new installation, start both [repository variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) at `false`. Only lowercase `true` enables them.
+Keep code publication, data publication and site launch separate. For a new installation, start all three [repository variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) at `false`. Only lowercase `true` enables them.
 
 1. Allow GitHub actions and local reusable workflows. Require full commit SHAs and [read-only defaults](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository). Give fork PRs no write access or secrets. [Protect main](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) against deletion and force pushes. Require PRs and select the `test` check once Offline CI reports it. A required PR review needs another reviewer.
 2. Restrict both [environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), `fx-rates` and `github-pages`, to branch `main` only. Consider required reviewers for launch. They also hold scheduled jobs. Preventing self-review can block a sole reviewer.
@@ -136,7 +145,11 @@ Skip this for the existing repository. I used an [orphan worktree](https://git-s
 
 **Build or deployment failure.** If the new snapshot is sound, fix the build or access issue and start a fresh `deploy`. Discard old artifacts.
 
-**Incorrect publication.** Set the rates, Pages and weekly flags to `false` and cancel pending and running jobs. [Unpublish the site](https://docs.github.com/en/pages/getting-started-with-github-pages/unpublishing-a-github-pages-site) if necessary. Git history remains. For code, open a revert PR against `main`. For data, branch from `origin/fx-data` and use `git restore --source=<verified-sha> -- data/public/rates.json` for a recovery PR against `fx-data`. For a weekly issue, restore only `data/public/brief.json`. Check the restored file with trusted code from `main`. Verify attribution, dates and approval. Refresh stale data before re-enabling Pages, then repeat the deployment checks.
+**Weekly rollback.** A bad summary blocks a full build. Branch from the latest `origin/fx-data`. In a reviewed recovery PR, remove only `data/public/summary.json` and keep the approved rates and matching, validated brief. If the links also need repair, restore a verified brief that matches those rates or keep rates alone. Never leave an orphaned summary.
+
+Check the proposed data under `published/` with trusted code and the existing rates approval. Run `python3 -m scripts.build --require-public` and repeat with `--check`. Deploy and verify the links before reverting to older code that accepts only two files. Keep weekly writes paused during rollback. To restore summaries, use compatible code and repeat `news-check` and `news-publish`.
+
+**Incorrect publication.** Set the rates, Pages and weekly flags to `false` and cancel pending and running jobs. [Unpublish the site](https://docs.github.com/en/pages/getting-started-with-github-pages/unpublishing-a-github-pages-site) if necessary. Git history remains. For code, open a revert PR against `main`. For data, branch from `origin/fx-data` and use `git restore --source=<verified-sha> -- data/public/rates.json` for a recovery PR against `fx-data`. Check the restored file with trusted code from `main`. Verify attribution, dates and approval. Refresh stale data before re-enabling Pages, then repeat the deployment checks.
 
 ## First launch
 

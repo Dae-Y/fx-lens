@@ -1,6 +1,6 @@
 # Check economic figures locally
 
-The [reader](../scripts/evidence.py) checks up to three releases already selected for a [weekly preview](WEEKLY_SOURCES.md). It runs separately from the site, the daily rates and weekly publication.
+The [reader](../scripts/evidence.py) checks up to three releases already selected for a [weekly preview](WEEKLY_SOURCES.md). The weekly collector uses the same parsers in memory. Only the local commands below write evidence records.
 
 ## Run a check
 

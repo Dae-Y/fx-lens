@@ -66,6 +66,7 @@ def test_ci_is_read_only_and_checks_the_two_distributions():
     assert 'test "$GITHUB_BASE_REF" = fx-data' in script
     assert 'if [ "$tracked" != data/public/rates.json ]; then' in script
     assert 'test ! -L data/public/brief.json' in script
+    assert 'test ! -L data/public/summary.json' in script
     assert script.count("python -m scripts.weekly --fixture") == 2
     assert 'test ! -L data/public/rates.json' in script
     for forbidden in ("secrets.", "github.token", "--live", "--refresh", "git push", "--require-public"):
@@ -327,7 +328,10 @@ def test_weekly_handoff_never_interpolates_feed_text_into_shell():
     assert step["env"]["NEWS_CANDIDATE"] == "${{ needs.news.outputs.candidate }}"
     assert step["env"]["FETCH_BASE"] == "${{ needs.news.outputs.base_sha }}"
     assert 'test "$(git -C published rev-parse HEAD)" = "$FETCH_BASE"' in step["run"]
-    assert re.findall(r"git add .*", commands(writer)) == ["git add -- data/public/brief.json"]
+    assert re.findall(r"git add .*", commands(writer)) == [
+        "git add -- data/public/brief.json", "git add -- data/public/summary.json",
+    ]
+    assert "scripts.build --require-public" in step["run"]
     assert commands(writer).index("--persist") < commands(writer).index("git add")
 
 
@@ -355,6 +359,20 @@ def test_real_review_step_only_commits_its_file_and_skips_repeats(tmp_path, job,
         assert (data / other).read_bytes() == b"other\n"
     tree = next(step["run"] for step in JOBS[job]["steps"] if "git ls-tree" in step.get("run", ""))
     subprocess.run(["bash", "-e", "-c", tree], cwd=tmp_path, check=True, env=env)
+    if job == "weekly":
+        summary = data / "summary.json"
+        summary.write_bytes(b"new summary\n")
+        for _ in range(2):
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, check=True, env=env, capture_output=True)
+            assert git("rev-list", "--count", "HEAD") == "3"
+            assert git("diff", "--name-only", "HEAD^", "HEAD") == "data/public/summary.json"
+            subprocess.run(["bash", "-e", "-c", tree], cwd=tmp_path, check=True, env=env)
+        summary.unlink()
+        (data / filename).write_bytes(b"new week\n")
+        subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, check=True, env=env, capture_output=True)
+        assert git("diff", "--name-only", "HEAD^", "HEAD").splitlines() == [
+            "data/public/brief.json", "data/public/summary.json",
+        ]
     (data / "unapproved.json").write_text("extra")
     git("add", "--", "data/public/unapproved.json")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "extra")

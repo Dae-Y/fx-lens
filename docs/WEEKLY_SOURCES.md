@@ -26,7 +26,7 @@ If the newest release predates Monday and the week has closed, the reader also c
 
 **ABS** listings reached 15 Dec on [page one](https://www.abs.gov.au/release-calendar/latest-releases) and 4 Dec on [page two](https://www.abs.gov.au/release-calendar/latest-releases?page=1). The reader stops once it covers the week, encounters a repeat or failure, or reaches four pages. It pairs media items by series and period, linking only to the [statistical issue](https://www.abs.gov.au/how-cite-abs-sources) with its [licence](https://www.abs.gov.au/website-privacy-copyright-and-disclaimer#copyright-and-creative-commons). Updates and microdata stay out.
 
-The [reader](../scripts/news_sources.py) accepts only the reviewed HTTPS indexes and page variants. It checks destinations before connecting and limits each page to two attempts including redirects, a six-second socket timeout, an 18-second read budget and 1 MiB. It never follows article links. Raw responses stay in memory.
+The [reader](../scripts/news_sources.py) accepts only the reviewed HTTPS indexes and page variants. It checks destinations before connecting and limits each page to two attempts including redirects, a six-second socket timeout, an 18-second read budget and 1 MiB. The [summary reader](EVIDENCE.md) can also request a selected, dated RBA decision or ABS labour issue. It rejects redirects. Raw responses stay in memory.
 
 After removing duplicates, [selection](../scripts/brief.py) favours policy decisions, then broad indicators and policy records, then narrower reports. The newest item wins a tie, followed by URL and title. There are no publisher quotas. Topic labels describe the subject only. Unrecognised eligible RBA and ABS titles stay in English.
 
@@ -36,4 +36,6 @@ The optional `data/public/brief.json` uses schema version 1. The [validator](../
 
 Each index must span the start of the week unless the extra RBA check confirms a quiet week. A successful check produces links (`complete`) or no eligible releases (`empty`). Gaps with links give `partial` and name the affected indexes. Gaps without links leave the previous edition in place. Unchanged runs keep the original verification time.
 
-[Weekly publication](FIRST_DEPLOYMENT.md#weekly-publication) is off by default. If a stored file fails validation, restore a verified edition or remove only `brief.json` through a reviewed `fx-data` recovery PR. Daily collection runs independently.
+[Weekly publication](FIRST_DEPLOYMENT.md#weekly-publication) can also write a [bilingual summary](WEEKLY_SUMMARY.md). The RBA decision statement carries a CC BY 4.0 credit. Section 5 of the [RBA terms](https://www.rba.gov.au/copyright/) covers the cash rate target separately. The ABS credit includes the table and access date. Bank of Korea rows stay link-only. Releases after the final noon observation keep their timing marker and link.
+
+If a stored file fails validation, follow the [recovery steps](FIRST_DEPLOYMENT.md#if-something-goes-wrong) before deploying.

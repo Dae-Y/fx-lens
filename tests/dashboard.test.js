@@ -38,7 +38,7 @@ const [sample, demo, publicShape, demoBrief] = JSON.parse(stdout);
 async function displayFixture() {
   const { stdout } = await promisify(execFile)("python3", ["-c", `
 import json
-from scripts import brief, evidence, preview_summary, weekly, weekly_summary
+from scripts import brief, evidence, preview_summary, public_summary, weekly, weekly_summary
 edition, rates = evidence.sample()
 edition["origin"] = "sources"
 edition["sources"][1].update(published_at="2026-12-16T10:00:00+08:00", later=False)
@@ -51,12 +51,15 @@ records = [evidence.inspect(s, read) for s in sources]
 bundle = evidence.bundle(meta, records, weekly.DEMO_TIME.date())
 result = weekly_summary.summarise(edition, rates, brief.encode(bundle), weekly.DEMO_TIME)
 raw, pin = preview_summary.display(result, rates)
-print(json.dumps([edition, raw.decode(), pin]))
+evidence.fetch = read
+data, inputs = public_summary.unpack(public_summary.collect(edition), rates, weekly.DEMO_TIME)
+published = public_summary.render(data, rates, inputs, weekly.DEMO_TIME)
+print(json.dumps([edition, raw.decode(), pin, published.decode(), public_summary.pin(published, data, rates)]))
 `], { cwd: new URL("../", import.meta.url) });
   return JSON.parse(stdout);
 }
 
-const [weekData, displayRaw, displayPin] = await displayFixture();
+const [weekData, displayRaw, displayPin, publicRaw, publicPin] = await displayFixture();
 const displayData = JSON.parse(displayRaw);
 const checkedWeek = (rows = demo.rows) =>
   validateBrief(weekData, "preview", rows, new Date("2026-12-21T04:00Z"));
@@ -863,10 +866,13 @@ test("optional data is never requested off loopback, across origins or without t
   assert.equal(await loadBrief("preview", false, demo.rows, assert.fail), null);
 });
 
-for (const outcome of ["valid", "malformed", "older", "missing"]) {
-  test("delayed local weekly text, KO → EN → KO, 1M → 6M → 1M: " + outcome, async (t) => {
+for (const [mode, raw, pin, file] of [
+  ["preview", displayRaw, displayPin, "weekly-summary.json"],
+  ["public", publicRaw, publicPin, "public/summary.json"],
+]) for (const outcome of ["valid", "malformed", "older", "missing", "mismatched"]) {
+  test(mode + " weekly text, KO → EN → KO, 1M → 6M → 1M: " + outcome, async (t) => {
     const { fields, languages, buttons } = dashboardFields(t, {
-      snapshot: "preview", weekly: "available", summary: displayPin,
+      snapshot: mode, weekly: "available", summary: pin,
     });
     // Imported files use the Node file origin. The transport below never opens a socket.
     globalThis.location = { hostname: "127.0.0.1", origin: new URL(import.meta.url).origin };
@@ -874,8 +880,8 @@ for (const outcome of ["valid", "malformed", "older", "missing"]) {
     const responses = [];
     const snapshot = { ...publicShape, rows: demo.rows, coverage_start: demo.coverage_start };
     const get = t.mock.method(globalThis, "fetch", async (url, options) => {
-      if (url.pathname.endsWith("/data/weekly-summary.json")) {
-        assert.equal(url.href, new URL("../data/weekly-summary.json", import.meta.url).href);
+      if (url.pathname.endsWith("/data/" + file)) {
+        assert.equal(url.href, new URL("../data/" + file, import.meta.url).href);
         assert.equal(options.mode, "same-origin");
         assert.equal(options.redirect, "error");
         assert.equal(options.credentials, "omit");
@@ -886,7 +892,7 @@ for (const outcome of ["valid", "malformed", "older", "missing"]) {
       return { ok: true, json: () => url.pathname.endsWith("/brief.json") ? weekData : snapshot };
     });
     t.mock.method(globalThis.echarts, "init", () => ({ resize() {}, setOption() {} }));
-    await import("../js/main.js?details=" + outcome);
+    await import("../js/main.js?details=" + mode + outcome);
     async function until(done) {
       for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 2));
       assert.ok(done());
@@ -913,7 +919,8 @@ for (const outcome of ["valid", "malformed", "older", "missing"]) {
     languages[1].click();
     const link = row(0)[0];
     assert.equal(link.textContent, copy.en.releases.decision);
-    responses[0](outcome === "malformed" ? "{" : outcome === "missing" ? "" : displayRaw);
+    const payload = { malformed: "{", missing: "", mismatched: raw.replace("2.70%", "7.00%") };
+    responses[0](payload[outcome] ?? raw);
     if (outcome === "valid") {
       await until(() => !direction.hidden);
       assert.equal(row(0)[0], link);

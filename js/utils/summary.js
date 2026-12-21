@@ -1,6 +1,9 @@
 import { releaseTopic } from "./brief.js";
 
-const target = new URL("../../data/weekly-summary.json", import.meta.url);
+const files = {
+  public: new URL("../../data/public/summary.json", import.meta.url),
+  preview: new URL("../../data/weekly-summary.json", import.meta.url), // local-only
+};
 const encode = (value) => new TextEncoder().encode(value);
 
 function check(ok) {
@@ -28,7 +31,8 @@ export async function validateSummary(raw, { data, before, after }, pin) {
   // Canonical encoding also rejects duplicate JSON keys before display.
   check(JSON.stringify(result) + "\n" === raw);
   const dates = ["week_start", "week_end", "rate_start", "rate_end"];
-  fields(result, [...dates, "schema_version", "direction", "items"]);
+  const published = Object.hasOwn(result, "edition_id");
+  fields(result, [...dates, "schema_version", "direction", "items", ...(published ? ["edition_id"] : [])]);
   check(result.schema_version === 1 && data.origin === "sources" &&
     dates.every((key) => result[key] === data[key]) && before.date === result.rate_start &&
     after.date === result.rate_end && before.date < after.date);
@@ -37,11 +41,21 @@ export async function validateSummary(raw, { data, before, after }, pin) {
     (data.status === "complete" || result.items.length === 0));
   const seen = new Set();
   for (const item of result.items) {
-    fields(item, ["source_id", "text", "note"]);
+    fields(item, ["source_id", "text", "note", ...(published ? ["inputs"] : [])]);
     const source = data.sources.find((s) => s.id === item.source_id);
     check(source && !source.later && !seen.has(source.id) &&
       ((source.publisher === "RBA" && releaseTopic(source) === "decision") ||
        (source.publisher === "ABS" && releaseTopic(source) === "labour")));
+    if (published) {
+      fields(item.inputs, source.publisher === "ABS" ? ["values", "accessed_on", "revision"] : ["values"]);
+      const values = item.inputs.values;
+      if (source.publisher === "ABS") {
+        fields(values, ["unemployment_rate", "employment_monthly_change"]);
+      } else {
+        const change = Object.hasOwn(values, "cash_rate_change") ? ["cash_rate_change"] : [];
+        fields(values, ["decision_date", "decision", "cash_rate_target", ...change]);
+      }
+    }
     seen.add(source.id);
     bilingual(item.text);
     bilingual(item.note);
@@ -52,20 +66,27 @@ export async function validateSummary(raw, { data, before, after }, pin) {
   const links = data.sources.map((s) => [s.id, s.publisher, s.published_at, s.title, s.url, s.later]);
   const pair = (row) => [row.aud_usd, row.aud_krw];
   const binding = JSON.stringify([data.verified_at, data.status, pair(before), pair(after), links]);
-  const hash = await crypto.subtle.digest("SHA-256", encode(raw + binding));
-  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
-  check(pin === hex);
+  async function digest(value) {
+    const hash = await crypto.subtle.digest("SHA-256", encode(value));
+    return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  if (published) check(result.edition_id === await digest(binding));
+  check(pin === await digest(raw + binding));
   return result;
 }
 
-export async function loadSummary(edition, pin, get = fetch) {
+export async function loadSummary(edition, pin, get = fetch, mode = "preview") {
   const page = globalThis.location;
-  check(["127.0.0.1", "localhost", "[::1]"].includes(page?.hostname) && target.origin === page.origin);
+  const target = files[mode];
+  check(Object.hasOwn(files, mode) && target.origin === page?.origin);
+  if (mode === "preview") check(["127.0.0.1", "localhost", "[::1]"].includes(page.hostname)); // local-only
   const response = await get(target, {
     credentials: "omit", mode: "same-origin", redirect: "error", cache: "no-store",
     signal: AbortSignal.timeout(5000),
   });
   check(response.ok && !response.redirected && response.url === target.href &&
     Number(response.headers.get("Content-Length") || 0) <= 8192);
-  return validateSummary(await response.text(), edition, pin);
+  const result = await validateSummary(await response.text(), edition, pin);
+  check((mode === "public") === Object.hasOwn(result, "edition_id"));
+  return result;
 }

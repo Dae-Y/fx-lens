@@ -2,6 +2,14 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 21 Dec 2026 · Phase 6E weekly publication
+
+The [weekly jobs](FIRST_DEPLOYMENT.md#weekly-publication) now check dated releases, validate the handover and publish bilingual templates with the existing links. The daily writer still owns only rates. A missing summary can be added on its own. Later rates and unchanged figures preserve the original comparison and access date.
+
+The [repeatable checks](#repeatable-checks) passed locally. Python passed 639 tests and skipped nine optional SDK tests. The isolated suite passed all 648 with mock transport. Both Node modes passed (two files, 56 tests). The two December previews, fixtures, mock, plain and demo builds, actionlint 1.7.12, whitespace and Git guards passed. No model requests.
+
+A separate checkout of the public inputs at `6cb39dc` passed `scripts.build --require-public` and `--check` with 22 files. A live read-only check selected the ABS labour release and two Bank of Korea links for 14–20 December. A local replay added only the summary, passed the 24-file checks and made no changes on repeat. Next, verify the deployed files and manual runs before tagging v1.0.0. The next scheduled run remains untested.
+
 ## 21 Dec 2026 · Phase 6D local dashboard
 
 The local commits are `2d85f0e` (6B design) and `0731d07` (6C implementation). A clean export of the second commit passed 605 Python and 44 Node tests. The [dashboard commands](WEEKLY_SUMMARY.md#preview-the-dashboard) then built and checked both December weeks twice. Identical inputs preserved file times. Python and JS agreed on both comparisons and the bilingual text. Each edition kept two Korean links without inferred figures. On port 8005 all 24 files matched over HTTP for each week and nine excluded paths returned 404. The server was left on 7–13 Dec.

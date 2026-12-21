@@ -1,4 +1,12 @@
-# Check a bilingual week
+# Bilingual weekly summaries
+
+The [weekly jobs](FIRST_DEPLOYMENT.md#weekly-publication) run the [Python templates](../scripts/weekly_summary.py) on a fresh checkout. The collector reads the selected [official figures](EVIDENCE.md). The writer checks the release IDs, periods, units and values again, then computes both currency returns against USD from the weekly BNM observations.
+
+The optional [summary](https://dae-y.github.io/fx-lens/data/public/summary.json) holds the comparison, bilingual rows, credits and the display values needed to reproduce them. The build recreates each sentence and checks the edition against the ordered links and two full-precision quotes. The page checks the file against a checksum in the HTML. A later rates update leaves those checks intact.
+
+A temporary outage can keep a verified row for the same edition. Ambiguous figures leave the link alone. A new week starts with its own links and comparison. No model, local archive or database is needed.
+
+## Check a week offline
 
 Run these commands from the repository root. They work offline with the standard environment. The mock uses a temporary database and one fake send.
 
@@ -27,7 +35,7 @@ Build the selected week offline, check its files and serve only the dedicated di
 
 Open [the local dashboard](http://127.0.0.1:8005/). To view 14–20 December, repeat the first two commands in another terminal with `2026-12-14` and refresh the page. The server can keep running. Selecting a chart period or changing a calculator input leaves the weekly comparison alone.
 
-Only this preview includes `data/weekly-summary.json` and its loader. The page checks the exact bilingual text against the selected links and two comparison quotes. Later sessions leave that check intact. The dated links load independently and stay usable if the extra file is missing or invalid. The check detects mismatched files within a local build. It assumes the page and scripts themselves are trusted.
+The preview reads `data/weekly-summary.json` on loopback. Pages reads `data/public/summary.json` on the same origin. Both load dated links independently so they remain usable if the extra file is missing or invalid.
 
 The build checks all 24 files before exchanging directories on WSL/Linux. Repeating the same build preserves file times. A failed check leaves the previous preview in place. The older rates and weekly preview directories are separate.
 

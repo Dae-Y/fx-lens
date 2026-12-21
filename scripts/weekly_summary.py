@@ -84,7 +84,7 @@ def labour(values: dict[str, str], month: date, revision: str | None, *, row=Fal
     ko_label, en_label = {None: ("", ""), "revised": ("수정치 기준 ", "revised "),
                           "preliminary": ("잠정치 기준 ", "preliminary ")}[revision]
     rate = values[facts.RATE]
-    level, change = int(values[facts.LEVEL]), int(values[facts.MOVEMENT])
+    change = int(values[facts.MOVEMENT])
     count = f"{abs(change):,}"
     en = "rose" if change > 0 else "fell"
     if row:
@@ -95,6 +95,7 @@ def labour(values: dict[str, str], month: date, revision: str | None, *, row=Fal
         return Text(f"{month.month}월 호주의 {ko_label}계절조정 실업률은 {rate}%였으며, 취업자 수는 전월{people}.",
                     f"In {month:%B}, Australia’s {en_label}seasonally adjusted unemployment rate was {rate}% "
                     f"and employment {move} from {previous:%B}.")
+    level = int(values[facts.LEVEL])
     if change:
         ko = "늘어난" if change > 0 else "줄어든"
         employment = f"전월보다 {count}명 {ko} {level:,}명"
@@ -105,6 +106,22 @@ def labour(values: dict[str, str], month: date, revision: str | None, *, row=Fal
     return Text(f"{month.year}년 {month.month}월 호주의 {ko_label}계절조정 실업률은 {rate}%, 취업자 수는 {employment}",
                 f"Australia’s {en_label}seasonally adjusted unemployment rate was {rate}% in {month:%B %Y} "
                 f"and employment {movement}")
+
+
+def dashboard_row(source, values, revision, accessed):
+    kind = facts.adapter(source)
+    if kind == "decision":
+        row = decision(values, row=True)
+        note = Text("기준금리 목표치 이용 조건 · RBA 제5항", "Cash rate target terms · RBA section 5")
+    elif kind == "labour":
+        month = facts.issue_month(source["url"])
+        row = labour(values, month, revision, row=True)
+        day = parse_day(accessed)
+        note = Text(f"주요 통계(계절조정) · {day.year}년 {day.month}월 {day.day}일 확인 · 번역 및 요약",
+                    f"{facts.CAPTION} · accessed {day.day} {day:%b %Y} · translated and summarised")
+    else:
+        raise brief.NewsError("No approved release template.")
+    return row, note
 
 
 def event_for(item: dict, accessed: str) -> Event | None:
@@ -119,8 +136,7 @@ def event_for(item: dict, accessed: str) -> Event | None:
         body = decision(values)
         sentence = Text(f"{ko_date} 호주중앙은행은 {body.ko}", f"On {en_date}, the RBA {body.en}")
         credit = item["attribution"] + " · Cash rate target · RBA section 5"
-        row = decision(values, row=True)
-        note = Text("기준금리 목표치 이용 조건 · RBA 제5항", "Cash rate target terms · RBA section 5")
+        row, note = dashboard_row(item, values, None, accessed)
     elif kind == "labour":
         flags = {row["revision"] for row in readings}
         if len(flags) != 1:
@@ -132,10 +148,7 @@ def event_for(item: dict, accessed: str) -> Event | None:
                         f"On {en_date}, the ABS reported that {body.en}.")
         credit = (f"Australian Bureau of Statistics · {facts.LABOUR} · {month:%B %Y} · {facts.CAPTION} · "
                   f"accessed {accessed} · translated and summarised · {brief.LICENCE}")
-        row = labour(values, month, revision, row=True)
-        day = parse_day(accessed)
-        note = Text(f"주요 통계(계절조정) · {day.year}년 {day.month}월 {day.day}일 확인 · 번역 및 요약",
-                    f"{facts.CAPTION} · accessed {day.day} {day:%b %Y} · translated and summarised")
+        row, note = dashboard_row(item, values, revision, accessed)
     else:
         return None
     return Event(item["id"], tuple(fact["id"] for fact in readings), sentence, credit, row, note)
