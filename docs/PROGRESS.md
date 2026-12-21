@@ -2,6 +2,12 @@
 
 Dates and times are in Perth. The newest entry comes first. The [setup guide](../FX-LENS-SETUP.md) and [deployment guide](FIRST_DEPLOYMENT.md) have the current commands. Older entries describe what worked at the time.
 
+## 20 Dec 2026 · Phase 6B, local design
+
+The [proposal](AI_BRIEFS.md) uses a template for the 8 Dec decision. An in-memory Python check matched the bilingual example, three links and the −₩5.22 move (AUD −₩15.49, KRW +₩10.27). Synthetic checks covered mixed, link-only, late, holiday, incomplete and unapproved cases. The revised ABS example passed and 17 altered outputs failed. Both cost estimates and the reuse inputs checked out.
+
+Part B (`77debed`) is local only. No SDK, model request, account change or workflow change. Review reuse permissions and how to reserve a single paid attempt before considering integration.
+
 ## 20 Dec 2026 · Phase 6A Part B, local figures
 
 **Local figures.** The [evidence commands](EVIDENCE.md#run-a-check) passed with the synthetic example and the 7–13 Dec preview. Repeats preserved bytes and modification times. The open week failed both live and offline checks as expected. The [8 Dec RBA decision](https://www.rba.gov.au/media-releases/2026/mr-26-33.html) held the target at 4.85%. The two Korean items stayed link-only. Separate probes confirmed a 25 bp rise on 3 Nov 2026 and a 25 bp cut on 12 Aug 2025. The latter had no release time. The [ABS November issue](https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/nov-2026) gave seasonally adjusted unemployment of 4.8%, employment of 14,731,100 and a monthly gain of 17,900.
