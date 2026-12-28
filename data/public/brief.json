@@ -1,43 +1,35 @@
 {
   "schema_version": 1,
   "origin": "sources",
-  "week_start": "2026-12-14",
-  "week_end": "2026-12-20",
-  "verified_at": "2026-12-21T10:00:20+08:00",
-  "status": "complete",
-  "incomplete": [],
-  "rates_as_of": "2026-12-18",
-  "rate_start": "2026-12-11",
-  "rate_end": "2026-12-18",
+  "week_start": "2026-12-21",
+  "week_end": "2026-12-27",
+  "verified_at": "2026-12-28T10:50:19+08:00",
+  "status": "partial",
+  "incomplete": [
+    "abs"
+  ],
+  "rates_as_of": "2026-12-24",
+  "rate_start": "2026-12-18",
+  "rate_end": "2026-12-24",
   "sources": [
     {
-      "id": "45fffe9fe2378b0e70995dbf",
-      "publisher": "ABS",
-      "attribution": "Australian Bureau of Statistics · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
-      "language": "en",
-      "published_at": "2026-12-17T08:30:00+08:00",
-      "title": "Labour Force, Australia",
-      "url": "https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/nov-2026",
-      "later": false
-    },
-    {
-      "id": "c66f8a6a1e7abc7260269f36",
+      "id": "df000df7ef128483054a290b",
       "publisher": "BOK",
       "attribution": "Bank of Korea · Link label by FX Lens",
       "language": "ko",
-      "published_at": "2026-12-15T15:00:00+08:00",
-      "title": "금통위 의사록",
-      "url": "https://www.bok.or.kr/portal/bbs/P0000559/view.do?nttId=11067843&menuNo=200690",
-      "later": false
+      "published_at": "2026-12-27T11:00:00+08:00",
+      "title": "통화정책 자료",
+      "url": "https://www.bok.or.kr/portal/bbs/P0000559/view.do?nttId=11068190&menuNo=200690",
+      "later": true
     },
     {
-      "id": "4f2188e56e0edb06464fafae",
+      "id": "d099bffb108a03e99aad3bca",
       "publisher": "BOK",
       "attribution": "Bank of Korea · Link label by FX Lens",
       "language": "ko",
-      "published_at": "2026-12-15T05:00:00+08:00",
-      "title": "수출입물가",
-      "url": "https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11067771&menuNo=201264",
+      "published_at": "2026-12-22T05:00:00+08:00",
+      "title": "경제통계 자료",
+      "url": "https://www.bok.or.kr/portal/bbs/B0000501/view.do?nttId=11068050&menuNo=201264",
       "later": false
     }
   ]
