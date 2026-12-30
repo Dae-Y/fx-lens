@@ -5,7 +5,7 @@
   "origin": "bnm",
   "attribution": "Bank Negara Malaysia via data.gov.my \u00b7 Daily Exchange Rates (1200) \u00b7 CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ \u00b7 FX Lens calculated cross rates from the noon middle rates.",
   "coverage_start": "2015-01-02",
-  "as_of": "2026-12-29",
+  "as_of": "2026-12-30",
   "rows": [
     {
       "date": "2015-01-02",
@@ -14691,6 +14691,11 @@
       "date": "2026-12-29",
       "aud_usd": 0.6507921267402784,
       "aud_krw": 868.4176809737348
+    },
+    {
+      "date": "2026-12-30",
+      "aud_usd": 0.6495068559057012,
+      "aud_krw": 867.3305493093479
     }
   ]
 }
